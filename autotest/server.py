@@ -7,7 +7,12 @@ Sunucu bilgisayarda test kodu çalıştırdığı için yalnızca 127.0.0.1'e ba
 """
 from __future__ import annotations
 
+import json
 import os
+import socket
+import threading
+import urllib.request
+import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -177,9 +182,37 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="AutoTest kontrol sunucusu")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--open", action="store_true", help="Sunucu açılınca arayüzü tarayıcıda aç")
     args = parser.parse_args()
-    print(f"AutoTest arayüzü: http://127.0.0.1:{args.port}")
+    url = f"http://127.0.0.1:{args.port}"
+
+    if _port_in_use(args.port):
+        if _is_autotest(url):
+            print(f"AutoTest zaten çalışıyor: {url}")
+            if args.open:
+                webbrowser.open(url)
+            return
+        raise SystemExit(f"{args.port} portu başka bir program tarafından kullanılıyor. "
+                         f"Başka bir port deneyin: --port 8001")
+
+    print(f"AutoTest arayüzü: {url}")
+    print("Kapatmak için bu pencerede Ctrl+C'ye basın.")
+    if args.open:
+        threading.Timer(1.5, webbrowser.open, args=[url]).start()
     uvicorn.run(create_app(), host="127.0.0.1", port=args.port, log_level="warning")
+
+
+def _port_in_use(port: int) -> bool:
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _is_autotest(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/api/checks", timeout=2) as resp:
+            return "checks" in json.loads(resp.read())
+    except (OSError, ValueError):
+        return False
 
 
 if __name__ == "__main__":

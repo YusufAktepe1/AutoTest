@@ -20,7 +20,15 @@ Web siteleri için Playwright tabanlı test platformu. **Herhangi bir sitenin ad
 - **Çoklu tarayıcı:** Chromium, Firefox, WebKit.
 - **CI:** GitHub Actions'ta Chromium ve Firefox matrisi; arayüz için tip kontrolü ve derleme.
 
-## Kurulum
+## Hızlı başlangıç (Windows)
+
+Proje klasöründeki **`AutoTest.bat`** dosyasına çift tıklayın. İlk çalıştırmada gerekli her şeyi kurar (Python sanal ortamı, paketler, Chromium, arayüz derlemesi), sonra arayüzü tarayıcınızda açar. Sonraki çalıştırmalar birkaç saniye sürer. Kapatmak için açılan siyah pencerede `Ctrl+C`'ye basın ya da pencereyi kapatın.
+
+Kontrolleri denemek isterseniz **`Demo-Site.bat`** ile örnek siteyi başlatıp arayüzde `http://127.0.0.1:8765/ornek-hatali` adresini kontrol edin.
+
+Gereksinimler: [Python 3.11+](https://www.python.org) (kurulumda "Add python.exe to PATH" işaretli) ve [Node.js LTS](https://nodejs.org). İkisi de ücretsizdir.
+
+## Kurulum (elle)
 
 Gereksinimler: Python 3.11+, Node.js 20+ (yalnızca web arayüzü için).
 

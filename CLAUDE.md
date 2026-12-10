@@ -19,6 +19,11 @@ Kullanıcıyla Türkçe konuş; arayüz metinleri, rapor metinleri ve test adlar
 
 ## Komutlar (Windows, proje kökünden)
 
+`AutoTest.bat` kullanıcı içindir: eksikse kurulum yapar, `autotest.server --open` ile arayüzü açar;
+sunucu zaten çalışıyorsa yalnızca tarayıcıyı açar. `Demo-Site.bat` demo siteyi 8765'te başlatır.
+`.bat` dosyaları CRLF olmalı (`.gitattributes`) ve UTF-8 olduğu için `chcp 65001` ile başlar;
+`( … )` blokları içindeki `echo` metinlerinde parantez kullanma.
+
 ```powershell
 .venv\Scripts\python -m autotest                     # tüm testler (E2E + birim + API)
 .venv\Scripts\python -m autotest -k checks            # yalnızca adında "checks" geçenler
