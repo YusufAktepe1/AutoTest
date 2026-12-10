@@ -1,6 +1,6 @@
 # AutoTest
 
-[![Testler](https://github.com/YusufAktepe1/AutoTest/actions/workflows/tests.yml/badge.svg)](https://github.com/YusufAktepe1/AutoTest/actions/workflows/tests.yml)
+[![Testler](https://github.com/YusufAktepe1/AutoTest/actions/workflows/tests.yml/badge.svg)](https://github.com/YusufAktepe1/AutoTest/actions/workflows/tests.yml) [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue.svg)](LICENSE)
 
 Web uygulamaları için Playwright tabanlı uçtan uca (E2E) test platformu. Testleri komut satırından ya da web arayüzünden çalıştırır. Her test için ekran görüntüsü alır ve sonuçları filtrelenebilir raporlarda toplar. GitHub Actions'ta birden fazla tarayıcıda koşar.
 
@@ -125,3 +125,7 @@ def test_ornek(page: Page):
 - Aynı anda tek çalıştırma yapılabiliyor. Çalışan bir işi arayüzden durdurma, paralel çalıştırma (`pytest-xdist`) ve çalıştırmaları karşılaştırma eklenecek.
 - Arayüzde kimlik doğrulama yok; bu yüzden sunucu yalnızca yerel adrese bağlanır. İnternete açılmamalıdır.
 - Demo uygulamanın oturumları bellek içinde tutulur; yalnızca test amaçlıdır.
+
+## Lisans
+
+[MIT](LICENSE) © 2026 Yusuf Aktepe
