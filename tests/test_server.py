@@ -106,9 +106,10 @@ def test_gecersiz_site_istegi_reddedilir(client, body):
     assert client.post("/api/site-runs", json=body).status_code in (400, 422)
 
 
-def test_site_kontrolu_calisir(client, base_url):
+def test_site_kontrolu_calisir(client, base_url, pytestconfig):
     resp = client.post("/api/site-runs", json={
         "url": f"{base_url}/contact",
+        "browser": pytestconfig.getoption("--browser-name"),
         "checks": ["page_load", "text_present"],
         "params": {"text_present": {"text": "İletişim"}},
     })

@@ -12,9 +12,10 @@ import pytest
 from autotest.checks import REGISTRY
 
 
-def run_cli(url: str, out_dir, *extra: str) -> dict[str, dict]:
+def run_cli(url: str, out_dir, browser: str, *extra: str) -> dict[str, dict]:
     proc = subprocess.run(
-        [sys.executable, "-m", "autotest.checks", f"--url={url}", "--report-dir", str(out_dir), *extra],
+        [sys.executable, "-m", "autotest.checks", f"--url={url}", "--report-dir", str(out_dir),
+         "--browser-name", browser, *extra],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
     )
     data = json.loads((out_dir / "results.json").read_text(encoding="utf-8"))
@@ -24,14 +25,21 @@ def run_cli(url: str, out_dir, *extra: str) -> dict[str, dict]:
     return results
 
 
-@pytest.fixture(scope="module")
-def good(base_url, tmp_path_factory):
-    return run_cli(f"{base_url}/contact", tmp_path_factory.mktemp("good"), "--text", "İletişim")
+@pytest.fixture(scope="session")
+def browser_name(pytestconfig) -> str:
+    """Kontroller, test oturumunun kullandığı tarayıcıyla çalışır (CI'da her işte yalnızca biri kurulu)."""
+    return pytestconfig.getoption("--browser-name")
 
 
 @pytest.fixture(scope="module")
-def bad(base_url, tmp_path_factory):
-    return run_cli(f"{base_url}/ornek-hatali", tmp_path_factory.mktemp("bad"), "--text", "olmayan-metin-123")
+def good(base_url, tmp_path_factory, browser_name):
+    return run_cli(f"{base_url}/contact", tmp_path_factory.mktemp("good"), browser_name, "--text", "İletişim")
+
+
+@pytest.fixture(scope="module")
+def bad(base_url, tmp_path_factory, browser_name):
+    return run_cli(f"{base_url}/ornek-hatali", tmp_path_factory.mktemp("bad"), browser_name,
+                   "--text", "olmayan-metin-123")
 
 
 def outcomes(results: dict) -> dict[str, str]:
@@ -96,8 +104,8 @@ def test_calisan_baglanti_kirik_sayilmaz(bad):
     assert "/contact" not in bad["broken_links"]["error"]
 
 
-def test_acilamayan_sayfa(tmp_path):
-    results = run_cli("http://127.0.0.1:9/", tmp_path, "--checks", "page_load,seo,mobile")
+def test_acilamayan_sayfa(tmp_path, browser_name):
+    results = run_cli("http://127.0.0.1:9/", tmp_path, browser_name, "--checks", "page_load,seo,mobile")
     assert outcomes(results) == {"page_load": "failed", "seo": "skipped", "mobile": "skipped"}
     assert (tmp_path / "index.html").exists()
 
