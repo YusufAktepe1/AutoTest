@@ -16,10 +16,27 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
+from autotest.checks import REGISTRY as CHECKS
 from autotest.report import readable
 from autotest.runs import BROWSERS, PROJECT_ROOT, AlreadyRunning, RunManager, collect_tests
 
 WEB_DIST = PROJECT_ROOT / "web" / "dist"
+
+
+def _validate_browser(v: str) -> str:
+    if v not in BROWSERS:
+        raise ValueError(f"Tarayıcı şunlardan biri olmalı: {', '.join(BROWSERS)}")
+    return v
+
+
+def _validate_url(v: str | None) -> str | None:
+    """Boşsa None; değilse yalnızca http/https adreslerini kabul eder (file://, javascript: vb. reddedilir)."""
+    if v is None or not v.strip():
+        return None
+    u = urlparse(v.strip())
+    if u.scheme not in ("http", "https") or not u.netloc:
+        raise ValueError("Adres http:// veya https:// ile başlamalı.")
+    return v.strip()
 
 
 class RunRequest(BaseModel):
@@ -31,25 +48,61 @@ class RunRequest(BaseModel):
     @field_validator("browser")
     @classmethod
     def _browser(cls, v: str) -> str:
-        if v not in BROWSERS:
-            raise ValueError(f"Tarayıcı şunlardan biri olmalı: {', '.join(BROWSERS)}")
-        return v
+        return _validate_browser(v)
 
     @field_validator("target_url")
     @classmethod
     def _url(cls, v: str | None) -> str | None:
-        if v is None or not v.strip():
-            return None
-        u = urlparse(v.strip())
-        if u.scheme not in ("http", "https") or not u.netloc:
-            raise ValueError("Hedef adres http:// veya https:// ile başlamalı.")
-        return v.strip()
+        return _validate_url(v)
+
+
+class SiteRunRequest(BaseModel):
+    url: str
+    checks: list[str] = Field(min_length=1)
+    params: dict[str, dict[str, str]] = Field(default_factory=dict)
+    browser: str = "chromium"
+    headed: bool = False
+
+    @field_validator("browser")
+    @classmethod
+    def _browser(cls, v: str) -> str:
+        return _validate_browser(v)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        url = _validate_url(v)
+        if not url:
+            raise ValueError("Kontrol edilecek adres zorunludur.")
+        return url
+
+    @field_validator("checks")
+    @classmethod
+    def _checks(cls, v: list[str]) -> list[str]:
+        unknown = [c for c in v if c not in CHECKS]
+        if unknown:
+            raise ValueError(f"Bilinmeyen kontrol: {', '.join(unknown)}")
+        return list(dict.fromkeys(v))  # sırayı koruyarak tekrarları at
+
+    @field_validator("params")
+    @classmethod
+    def _params(cls, v: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        for cid, values in v.items():
+            if cid not in CHECKS:
+                raise ValueError(f"Bilinmeyen kontrol parametresi: {cid}")
+            allowed = {p.name: p for p in CHECKS[cid].params}
+            for name, value in values.items():
+                if name not in allowed:
+                    raise ValueError(f"{cid} için bilinmeyen parametre: {name}")
+                if len(value) > allowed[name].max_length:
+                    raise ValueError(f"{allowed[name].label} en fazla {allowed[name].max_length} karakter olabilir.")
+        return v
 
 
 def create_app(runs_dir: Path | None = None) -> FastAPI:
     runs_dir = runs_dir or Path(os.environ.get("AUTOTEST_RUNS_DIR", PROJECT_ROOT / "runs"))
     manager = RunManager(runs_dir)
-    app = FastAPI(title="AutoTest API", version="0.2.0")
+    app = FastAPI(title="AutoTest API", version="0.3.0")
     app.state.manager = manager
     cache: dict[str, list[str]] = {}
 
@@ -65,6 +118,21 @@ def create_app(runs_dir: Path | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(500, str(exc)) from exc
         return {"tests": [{"id": i, "module": i.split("::")[0], "name": readable(i.split("::", 1)[1])} for i in ids]}
+
+    @app.get("/api/checks")
+    def list_checks():
+        return {"checks": [c.to_dict() for c in CHECKS.values()]}
+
+    @app.post("/api/site-runs", status_code=201)
+    def start_site_run(req: SiteRunRequest):
+        for cid in req.checks:
+            for p in CHECKS[cid].params:
+                if p.required and not req.params.get(cid, {}).get(p.name, "").strip():
+                    raise HTTPException(400, f"\"{CHECKS[cid].title}\" için \"{p.label}\" zorunludur.")
+        try:
+            return manager.start_checks(req.url, req.checks, req.params, req.browser, req.headed)
+        except AlreadyRunning as exc:
+            raise HTTPException(409, f"Zaten bir çalıştırma sürüyor: {exc}") from exc
 
     @app.get("/api/runs")
     def list_runs():

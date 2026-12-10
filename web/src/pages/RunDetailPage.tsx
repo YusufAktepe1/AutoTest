@@ -5,7 +5,7 @@ import { OUTCOME_LABEL, formatDate, formatDuration } from "../format";
 import { usePolling } from "../hooks";
 import type { Outcome, RunDetail, TestResult } from "../types";
 
-const ORDER: Record<Outcome, number> = { failed: 0, error: 1, skipped: 2, passed: 3 };
+const ORDER: Record<Outcome, number> = { failed: 0, error: 1, warning: 2, skipped: 3, passed: 4 };
 
 function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
   useEffect(() => {
@@ -21,17 +21,18 @@ function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
 }
 
 function ResultRow({ runId, r, onImage }: { runId: string; r: TestResult; onImage: (src: string) => void }) {
-  const bad = r.outcome === "failed" || r.outcome === "error";
+  const open = r.outcome === "failed" || r.outcome === "error" || r.outcome === "warning";
   return (
     <tr>
       <td><OutcomeBadge outcome={r.outcome} /></td>
       <td>
         <div>{r.name}</div>
         <div className="muted small">{r.module}</div>
+        {r.extra?.summary && <div className={`result-summary ${r.outcome}`}>{r.extra.summary}</div>}
         {r.error && (
-          <details open={bad}>
+          <details open={open}>
             <summary>Ayrıntı</summary>
-            <pre className="error-pre">{r.error}</pre>
+            <pre className={r.outcome === "warning" || r.outcome === "passed" ? "detail-pre" : "error-pre"}>{r.error}</pre>
           </details>
         )}
       </td>
@@ -76,31 +77,38 @@ export default function RunDetailPage({ runId }: { runId: string }) {
   if (!run) return <p className="muted">Yükleniyor…</p>;
 
   const s = run.summary;
-  const counts: Record<Outcome, number> = { passed: 0, failed: 0, error: 0, skipped: 0 };
+  const counts: Record<Outcome, number> = { passed: 0, warning: 0, failed: 0, error: 0, skipped: 0 };
   run.results.forEach((r) => counts[r.outcome]++);
   const results = [...run.results]
     .filter((r) => filter === "all" || r.outcome === filter)
     .sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome]);
   const done = run.status !== "running";
   const total = s.total ?? run.results.length;
+  const site = run.kind === "site";
+  const unit = site ? "Kontrol" : "Test";
 
   return (
     <>
       <section className="panel">
         <div className="panel-head">
-          <h2>Çalıştırma <code>{run.id}</code></h2>
+          <h2>{site ? "Site kontrolü" : "Test çalıştırması"} <code>{run.id}</code></h2>
           <StatusBadge status={run.status} />
         </div>
         <dl className="meta">
           <div><dt>Başlangıç</dt><dd>{formatDate(run.started_at)}</dd></div>
           <div><dt>Süre</dt><dd>{formatDuration(run.started_at, run.finished_at)}</dd></div>
           <div><dt>Tarayıcı</dt><dd>{run.browser}{run.headed ? " (görünür)" : ""}</dd></div>
-          <div><dt>Hedef</dt><dd>{run.target_url ?? "demo uygulama"}</dd></div>
-          <div><dt>Kapsam</dt><dd>{run.tests.length ? `${run.tests.length} seçili test` : "Tüm testler"}</dd></div>
+          <div><dt>Hedef</dt><dd className="truncate-wide">
+            {run.target_url ? <a href={run.target_url} target="_blank" rel="noreferrer">{run.target_url}</a> : "demo uygulama"}
+          </dd></div>
+          <div><dt>Kapsam</dt><dd>
+            {site ? `${run.checks?.length ?? 0} kontrol` : run.tests.length ? `${run.tests.length} seçili test` : "Tüm testler"}
+          </dd></div>
         </dl>
         <div className="cards">
           <div className="card"><b>{total}</b><span>{done ? "Toplam" : "Tamamlanan"}</span></div>
           <div className="card ok"><b>{counts.passed}</b><span>Başarılı</span></div>
+          {(site || counts.warning > 0) && <div className="card warn"><b>{counts.warning}</b><span>Uyarı</span></div>}
           <div className="card bad"><b>{counts.failed + counts.error}</b><span>Başarısız</span></div>
           <div className="card"><b>{counts.skipped}</b><span>Atlandı</span></div>
           <div className="card"><b>{total ? `%${Math.round((counts.passed / total) * 100)}` : "—"}</b><span>Başarı oranı</span></div>
@@ -115,7 +123,7 @@ export default function RunDetailPage({ runId }: { runId: string }) {
       {run.results.length > 0 && (
         <section className="panel">
           <div className="filters">
-            {(["all", "failed", "error", "passed", "skipped"] as const)
+            {(["all", "failed", "error", "warning", "passed", "skipped"] as const)
               .filter((k) => k === "all" || counts[k] > 0)
               .map((k) => (
                 <button key={k} className={filter === k ? "chip active" : "chip"} onClick={() => setFilter(k)}>
@@ -125,7 +133,7 @@ export default function RunDetailPage({ runId }: { runId: string }) {
           </div>
           <table className="table results">
             <thead>
-              <tr><th>Durum</th><th>Test</th><th>Süre</th><th>Ekran görüntüsü</th></tr>
+              <tr><th>Durum</th><th>{unit}</th><th>Süre</th><th>Ekran görüntüsü</th></tr>
             </thead>
             <tbody>
               {results.map((r) => <ResultRow key={r.nodeid} runId={run.id} r={r} onImage={setImage} />)}

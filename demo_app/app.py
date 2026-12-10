@@ -36,9 +36,50 @@ nav a{margin-right:12px}
 def page(title: str, body: str) -> HTMLResponse:
     return HTMLResponse(
         f"<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'>"
-        f"<title>{html.escape(title)}</title><style>{STYLE}</style></head>"
+        f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<meta name='description' content='{DESCRIPTION}'>"
+        f"<title>{html.escape(title)} · AutoTest Demo</title><style>{STYLE}</style></head>"
         f"<body>{body}</body></html>"
     )
+
+
+DESCRIPTION = "AutoTest için örnek uygulama: giriş, panel ve iletişim formu içeren küçük bir test sitesi."
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if not request.url.path.startswith("/ornek-hatali"):
+        response.headers.update(SECURITY_HEADERS)
+    return response
+
+
+# Kontrol kataloğunun sorunları yakaladığını göstermek için bilerek hatalı yazılmış sayfa.
+BAD_PAGE = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>X</title></head>
+<body>
+  <h2>Hatalı örnek sayfa</h2>
+  <h4>Başlık seviyesi atlanmış</h4>
+  <img src="/yok.png">
+  <a href="/olmayan-sayfa">Kırık bağlantı</a>
+  <a href="/contact">Çalışan bağlantı</a>
+  <a href="/ornek-hatali"><span></span></a>
+  <input type="text" name="arama">
+  <button></button>
+  <div style="width:1200px;background:#eee">Mobilde taşan geniş kutu</div>
+  <script>console.error("Örnek konsol hatası"); undefinedFunction();</script>
+</body></html>"""
+
+
+@app.get("/ornek-hatali", response_class=HTMLResponse)
+def bad_page():
+    return HTMLResponse(BAD_PAGE)
 
 
 def current_user(request: Request) -> str | None:

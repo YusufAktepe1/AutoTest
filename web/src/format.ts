@@ -9,6 +9,7 @@ export const STATUS_LABEL: Record<RunStatus, string> = {
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   passed: "Başarılı",
+  warning: "Uyarı",
   failed: "Başarısız",
   error: "Hata",
   skipped: "Atlandı",

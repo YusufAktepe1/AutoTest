@@ -42,6 +42,7 @@ export default function RunListPage() {
           <thead>
             <tr>
               <th>Durum</th>
+              <th>Tür</th>
               <th>Başlangıç</th>
               <th>Sonuç</th>
               <th>Tarayıcı</th>
@@ -53,11 +54,13 @@ export default function RunListPage() {
             {runs.map((r) => (
               <tr key={r.id} onClick={() => navigate(`/runs/${r.id}`)}>
                 <td><StatusBadge status={r.status} /></td>
+                <td>{r.kind === "site" ? "Site kontrolü" : "Test paketi"}</td>
                 <td><a href={`#/runs/${r.id}`}>{formatDate(r.started_at)}</a></td>
                 <td>
                   {r.summary.total !== undefined ? (
                     <span className="counts">
                       <span className="ok">{r.summary.passed ?? 0} ✓</span>
+                      {(r.summary.warning ?? 0) > 0 && <span className="warn">{r.summary.warning} !</span>}
                       {(r.summary.failed ?? 0) + (r.summary.error ?? 0) > 0 && (
                         <span className="bad">{(r.summary.failed ?? 0) + (r.summary.error ?? 0)} ✗</span>
                       )}

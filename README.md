@@ -2,12 +2,15 @@
 
 [![Testler](https://github.com/YusufAktepe1/AutoTest/actions/workflows/tests.yml/badge.svg)](https://github.com/YusufAktepe1/AutoTest/actions/workflows/tests.yml) [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue.svg)](LICENSE)
 
-Web uygulamaları için Playwright tabanlı uçtan uca (E2E) test platformu. Testleri komut satırından ya da web arayüzünden çalıştırır. Her test için ekran görüntüsü alır ve sonuçları filtrelenebilir raporlarda toplar. GitHub Actions'ta birden fazla tarayıcıda koşar.
+Web siteleri için Playwright tabanlı test platformu. **Herhangi bir sitenin adresini verip hazır kontrollerden istediklerinizi seçerek** sayfa sağlığını ölçer; ayrıca kodla yazılmış uçtan uca (E2E) test senaryolarını çalıştırır. Her test için ekran görüntüsü alır ve sonuçları filtrelenebilir raporlarda toplar. GitHub Actions'ta birden fazla tarayıcıda koşar.
 
-> Durum: **v0.2.** Giriş, form ve sayfa akışı testleri; ekran görüntülü HTML rapor; React yönetim arayüzü; CI.
+> Durum: **v0.3.** Site kontrol kataloğu (8 kontrol); E2E test paketi; ekran görüntülü HTML rapor; React arayüzü; CI.
+>
+> Tamamen ücretsiz ve açık kaynak araçlarla çalışır; ücretli bir hizmete ya da API anahtarına ihtiyaç duymaz.
 
 ## Özellikler
 
+- **Site kontrolü:** Adresi girin, kontrolleri işaretleyin, çalıştırın. Sayfa açılışı, konsol hataları, kırık bağlantılar, erişilebilirlik, SEO, mobil görünüm, HTTPS/güvenlik başlıkları ve metin arama. Sonuçlar başarılı / uyarı / başarısız olarak, ayrıntı ve ekran görüntüsüyle gelir.
 - **Web arayüzü (React):** Testleri arayıp seçme, tarayıcı ve hedef adres belirleme, çalıştırmayı başlatma. Sonuçlar test bittikçe canlı olarak ekrana düşer. Çalıştırma geçmişi, hata ayrıntısı ve büyütülebilir ekran görüntüleri.
 - **Kendi kendine yeten test ortamı:** Hedef adres verilmezse içerideki demo uygulama (FastAPI) boş bir portta otomatik başlatılır. Testler dış bir siteye bağımlı değildir.
 - **Herhangi bir siteye yöneltilebilir:** `--target-url` (ya da arayüzdeki "Hedef adres") ile başka bir uygulama test edilebilir.
@@ -51,7 +54,40 @@ cd web && npm run dev              # arayüz, http://localhost:5173 (API istekle
 
 Her çalıştırma `runs/<id>/` klasöründe saklanır: `meta.json`, `results.json`, `log.txt`, `index.html` ve `screenshots/`.
 
-## Komut satırı
+## Site kontrolü (kontrol kataloğu)
+
+| Kontrol | Ne yapar |
+|---|---|
+| Sayfa açılıyor mu | HTTP durum kodu ve yüklenme süresi (3 sn üstü uyarı, 10 sn üstü hata), ekran görüntüsü |
+| Konsol hataları | JavaScript hataları ve yakalanmamış istisnalar |
+| Kırık bağlantılar | Aynı sitedeki bağlantılar (en fazla 40, istekler arasında beklenir) ve yüklenemeyen görsel/betik/stil dosyaları |
+| Temel erişilebilirlik | `lang`, görsel alt metni, form etiketleri, düğme/bağlantı adları, başlık sırası |
+| SEO temelleri | Başlık ve açıklama uzunluğu, H1, viewport, `noindex` |
+| Mobil görünüm | 390×844 ekranda yatay taşma, taşan öğeler, ekran görüntüsü |
+| HTTPS ve güvenlik başlıkları | HTTPS, HSTS, CSP, X-Content-Type-Options, Referrer-Policy |
+| Metin sayfada var mı | Verdiğiniz metnin sayfada geçip geçmediği |
+
+Arayüzde **Site kontrolü** sekmesinden ya da komut satırından:
+
+```bash
+python -m autotest.checks --list
+python -m autotest.checks --url https://ornek.com
+python -m autotest.checks --url https://ornek.com --checks page_load,seo,mobile
+python -m autotest.checks --url https://ornek.com --checks text_present --text "Hakkımızda"
+```
+
+Rapor varsayılan olarak `reports/site/index.html` konumunda oluşur. Başarısız kontrol varsa çıkış kodu `1` olur; CI'da kullanılabilir.
+
+Kontroller sitenin sahibinin göreceği sıradan istekler yapar; güvenlik açığı taraması, form gönderme ya da yük testi yapmaz. Yine de **yalnızca kendi sitelerinizi ya da test etme izniniz olan siteleri** kontrol edin. Bot koruması (CAPTCHA vb.) olan siteler kontrolü engelleyebilir.
+
+Denemek için demo uygulamada bilerek hatalı yazılmış bir sayfa var:
+
+```bash
+python -m uvicorn demo_app.app:app --port 8765
+python -m autotest.checks --url http://127.0.0.1:8765/ornek-hatali
+```
+
+## Komut satırı (test paketi)
 
 ```bash
 python -m autotest                              # tüm testler, demo uygulamaya karşı
@@ -74,6 +110,8 @@ python -m autotest --target-url http://localhost:3000   # başka bir uygulama
 
 | Uç nokta | Açıklama |
 |---|---|
+| `GET /api/checks` | Kontrol kataloğu |
+| `POST /api/site-runs` | Site kontrolü başlatır: `{"url": "https://…", "checks": ["page_load", "seo"], "params": {"text_present": {"text": "…"}}, "browser": "chromium"}` |
 | `GET /api/tests` | Test listesi (`?refresh=true` ile yeniden okur) |
 | `POST /api/runs` | Çalıştırma başlatır: `{"tests": [], "browser": "chromium", "target_url": null, "headed": false}`. Boş `tests` tüm testler demektir. Aynı anda tek çalıştırma yapılabilir (sürüyorsa `409`). |
 | `GET /api/runs` | Çalıştırma geçmişi ve süren çalıştırma |
@@ -91,18 +129,20 @@ autotest/
   runs.py       çalıştırmaları arka planda başlatan ve diskte saklayan yönetici
   server.py     web arayüzünün kullandığı FastAPI sunucusu
   fsutil.py     Windows'ta güvenli dosya yazma
+  checks/       kontrol kataloğu: base.py (tipler, kayıt), catalog.py (kontroller), runner.py, __main__.py
   __main__.py   `python -m autotest` girişi
 demo_app/
-  app.py        test edilen örnek uygulama (giriş, panel, iletişim formu)
+  app.py        test edilen örnek uygulama (giriş, panel, iletişim formu, /ornek-hatali)
   seed.py       demo test kullanıcısı
 web/            React + TypeScript + Vite arayüzü
-  src/pages/    Yeni çalıştırma, Geçmiş, Çalıştırma ayrıntısı
+  src/pages/    Site kontrolü, Test paketi, Geçmiş, Çalıştırma ayrıntısı
 tests/
   test_login.py         giriş senaryoları
   test_contact_form.py  form doğrulama senaryoları
   test_navigation.py    sayfa başlıkları, yönlendirme, konsol hataları
   test_report.py        rapor üreticisinin birim testleri
   test_server.py        API testleri
+  test_checks.py        kontrol kataloğunun testleri (sağlam ve hatalı sayfaya karşı)
 .github/workflows/tests.yml
 ```
 
@@ -120,7 +160,8 @@ def test_ornek(page: Page):
 
 ## Bilinen kısıtlar ve sonraki adımlar
 
-- Test senaryoları kodla yazılıyor; arayüz bunları seçip çalıştırıyor ama düzenlemiyor.
+- Siteye özel akışlar (giriş, form, sepet) için senaryolar şimdilik kodla yazılıyor; kod yazmadan adım adım senaryo oluşturucu planlanıyor.
+- Site kontrolleri yalnızca verilen tek sayfaya bakar; siteyi baştan sona taramaz.
 - Görsel regresyon (ekran görüntüsü karşılaştırması) henüz yok; referans görüntü ve piksel farkı eşiği planlanıyor.
 - Aynı anda tek çalıştırma yapılabiliyor. Çalışan bir işi arayüzden durdurma, paralel çalıştırma (`pytest-xdist`) ve çalıştırmaları karşılaştırma eklenecek.
 - Arayüzde kimlik doğrulama yok; bu yüzden sunucu yalnızca yerel adrese bağlanır. İnternete açılmamalıdır.

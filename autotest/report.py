@@ -23,10 +23,10 @@ def readable(test_name: str) -> str:
     return _UNICODE_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), test_name)
 
 
-STATUS_LABELS = {"passed": "Başarılı", "failed": "Başarısız", "error": "Hata", "skipped": "Atlandı"}
+STATUS_LABELS = {"passed": "Başarılı", "warning": "Uyarı", "failed": "Başarısız", "error": "Hata", "skipped": "Atlandı"}
 
 CSS = """
-:root{--ok:#15803d;--fail:#b91c1c;--err:#c2410c;--skip:#6b7280;--bg:#f8fafc;--line:#e2e8f0}
+:root{--ok:#15803d;--warn:#b45309;--fail:#b91c1c;--err:#c2410c;--skip:#6b7280;--bg:#f8fafc;--line:#e2e8f0}
 *{box-sizing:border-box}
 body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:var(--bg);color:#0f172a}
 header{background:#0f172a;color:#fff;padding:20px 32px}
@@ -45,8 +45,9 @@ table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(-
 th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
 th{background:#f1f5f9;font-size:12px;text-transform:uppercase;color:#475569}
 .badge{display:inline-block;padding:2px 8px;border-radius:10px;color:#fff;font-size:12px;white-space:nowrap}
-.passed{background:var(--ok)}.failed{background:var(--fail)}.error{background:var(--err)}.skipped{background:var(--skip)}
+.passed{background:var(--ok)}.warning{background:var(--warn)}.failed{background:var(--fail)}.error{background:var(--err)}.skipped{background:var(--skip)}
 .mod{color:#64748b;font-size:12px}
+.summary{font-size:13px;margin-top:2px}
 details{margin-top:6px}
 pre{white-space:pre-wrap;background:#fef2f2;border:1px solid #fecaca;padding:8px;border-radius:6px;font-size:12px;max-height:320px;overflow:auto}
 img.thumb{width:180px;border:1px solid var(--line);border-radius:4px}
@@ -64,17 +65,19 @@ document.querySelectorAll('.filters button').forEach(b=>b.addEventListener('clic
 
 def _row(r: dict) -> str:
     status = r["outcome"]
-    err = f"<details{' open' if status in ('failed', 'error') else ''}><summary>Ayrıntı</summary><pre>{escape(r['error'])}</pre></details>" if r["error"] else ""
+    err = f"<details{' open' if status in ('failed', 'error', 'warning') else ''}><summary>Ayrıntı</summary><pre>{escape(r['error'])}</pre></details>" if r["error"] else ""
     shot = (
         f"<a href='{escape(r['screenshot'])}' target='_blank'>"
         f"<img class='thumb' loading='lazy' src='{escape(r['screenshot'])}' alt='Ekran görüntüsü'></a>"
         if r["screenshot"] else "—"
     )
     url = f"<div class='mod'>{escape(r['url'])}</div>" if r.get("url") else ""
+    summary = (r.get("extra") or {}).get("summary")
+    summary_html = f"<div class='summary'>{escape(summary)}</div>" if summary else ""
     return (
         f"<tr data-s='{status}'>"
         f"<td><span class='badge {status}'>{STATUS_LABELS.get(status, status)}</span></td>"
-        f"<td><div>{escape(r['name'])}</div><div class='mod'>{escape(r['module'])}</div>{url}{err}</td>"
+        f"<td><div>{escape(r['name'])}</div><div class='mod'>{escape(r['module'])}</div>{summary_html}{url}{err}</td>"
         f"<td>{r['duration']:.2f} sn</td><td>{shot}</td></tr>"
     )
 
@@ -83,7 +86,7 @@ def render_html(results: list[dict], meta: dict) -> str:
     counts = Counter(r["outcome"] for r in results)
     total = len(results)
     # Başarısızlar en üstte
-    order = {"failed": 0, "error": 1, "skipped": 2, "passed": 3}
+    order = {"failed": 0, "error": 1, "warning": 2, "skipped": 3, "passed": 4}
     rows = "".join(_row(r) for r in sorted(results, key=lambda r: order.get(r["outcome"], 9)))
 
     def card(label: str, value) -> str:
@@ -91,7 +94,7 @@ def render_html(results: list[dict], meta: dict) -> str:
 
     bar = "".join(
         f"<div class='{k}' style='width:{counts[k] / total * 100:.2f}%'></div>"
-        for k in ("passed", "failed", "error", "skipped") if total and counts[k]
+        for k in ("passed", "warning", "failed", "error", "skipped") if total and counts[k]
     )
     filters = "<button class='active' data-f='all'>Tümü</button>" + "".join(
         f"<button data-f='{k}'>{v} ({counts[k]})</button>" for k, v in STATUS_LABELS.items() if counts[k]
@@ -103,7 +106,7 @@ def render_html(results: list[dict], meta: dict) -> str:
 <body><header><h1>AutoTest Raporu</h1>
 <p>{escape(meta['started_at'])} · Hedef: {escape(meta['target'])} · Tarayıcı: {escape(meta['browser'])}</p></header>
 <main>
-<div class="cards">{card('Toplam', total)}{card('Başarılı', counts['passed'])}{card('Başarısız', counts['failed'] + counts['error'])}{card('Atlandı', counts['skipped'])}{card('Başarı oranı', rate)}{card('Süre', f"{meta['duration']} sn")}</div>
+<div class="cards">{card('Toplam', total)}{card('Başarılı', counts['passed'])}{card('Uyarı', counts['warning']) if counts['warning'] else ''}{card('Başarısız', counts['failed'] + counts['error'])}{card('Atlandı', counts['skipped'])}{card('Başarı oranı', rate)}{card('Süre', f"{meta['duration']} sn")}</div>
 <div class="bar">{bar}</div>
 <div class="filters">{filters}</div>
 <table><thead><tr><th>Durum</th><th>Test</th><th>Süre</th><th>Ekran görüntüsü</th></tr></thead>

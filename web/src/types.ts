@@ -1,6 +1,7 @@
 export type Browser = "chromium" | "firefox" | "webkit";
 export type RunStatus = "running" | "passed" | "failed" | "interrupted";
-export type Outcome = "passed" | "failed" | "error" | "skipped";
+export type Outcome = "passed" | "warning" | "failed" | "error" | "skipped";
+export type RunKind = "tests" | "site";
 
 export interface TestItem {
   id: string;
@@ -14,6 +15,7 @@ export interface RunSummary {
   failed?: number;
   error?: number;
   skipped?: number;
+  warning?: number;
 }
 
 export interface RunMeta {
@@ -27,6 +29,8 @@ export interface RunMeta {
   finished_at: string | null;
   exit_code: number | null;
   summary: RunSummary;
+  kind?: RunKind;
+  checks?: string[];
 }
 
 export interface TestResult {
@@ -38,6 +42,7 @@ export interface TestResult {
   error: string;
   screenshot: string;
   url: string;
+  extra?: { summary?: string; check_id?: string };
 }
 
 export interface RunDetail extends RunMeta {
@@ -49,5 +54,29 @@ export interface RunRequest {
   tests: string[];
   browser: Browser;
   target_url: string | null;
+  headed: boolean;
+}
+
+export interface CheckParam {
+  name: string;
+  label: string;
+  placeholder: string;
+  required: boolean;
+  max_length: number;
+}
+
+export interface CheckDef {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  params: CheckParam[];
+}
+
+export interface SiteRunRequest {
+  url: string;
+  checks: string[];
+  params: Record<string, Record<string, string>>;
+  browser: Browser;
   headed: boolean;
 }

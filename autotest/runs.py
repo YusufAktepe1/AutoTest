@@ -39,6 +39,8 @@ class RunMeta:
     finished_at: str | None = None
     exit_code: int | None = None
     summary: dict = field(default_factory=dict)
+    kind: str = "tests"  # tests (pytest paketi) | site (kontrol kataloğu)
+    checks: list[str] = field(default_factory=list)
 
 
 class AlreadyRunning(Exception):
@@ -119,20 +121,22 @@ class RunManager:
         return self._active
 
     # ------------------------------------------------------------------ çalıştırma
-    def start(self, tests: list[str], browser: str, target_url: str | None, headed: bool) -> dict:
+    def _new_run(self, **fields) -> tuple[RunMeta, Path]:
         with self._lock:
             if self._active:
                 raise AlreadyRunning(self._active)
             run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
             run_dir = self._dir(run_id)
             run_dir.mkdir(parents=True)
-            meta = RunMeta(
-                id=run_id, status="running", browser=browser, target_url=target_url, headed=headed,
-                tests=tests, started_at=datetime.now().isoformat(timespec="seconds"),
-            )
+            meta = RunMeta(id=run_id, status="running", started_at=datetime.now().isoformat(timespec="seconds"),
+                           **fields)
             self._write_meta(meta)
             self._active = run_id
+        return meta, run_dir
 
+    def start(self, tests: list[str], browser: str, target_url: str | None, headed: bool) -> dict:
+        """pytest test paketini çalıştırır."""
+        meta, run_dir = self._new_run(browser=browser, target_url=target_url, headed=headed, tests=tests)
         cmd = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--color=no", "--tb=short",
                "--browser-name", browser, "--report-dir", str(run_dir)]
         if target_url:
@@ -140,7 +144,18 @@ class RunManager:
         if headed:
             cmd.append("--headed")
         cmd += ["--", *(tests or ["tests"])]  # "--": test kimlikleri seçenek olarak yorumlanmasın
+        threading.Thread(target=self._run, args=(meta, cmd, run_dir), daemon=True).start()
+        return asdict(meta)
 
+    def start_checks(self, url: str, checks: list[str], params: dict, browser: str, headed: bool) -> dict:
+        """Kontrol kataloğundan seçilen kontrolleri bir siteye uygular."""
+        meta, run_dir = self._new_run(browser=browser, target_url=url, headed=headed, tests=[],
+                                      kind="site", checks=checks)
+        cmd = [sys.executable, "-m", "autotest.checks", f"--url={url}", f"--checks={','.join(checks)}",
+               f"--params-json={json.dumps(params, ensure_ascii=False)}", "--browser-name", browser,
+               "--report-dir", str(run_dir)]
+        if headed:
+            cmd.append("--headed")
         threading.Thread(target=self._run, args=(meta, cmd, run_dir), daemon=True).start()
         return asdict(meta)
 

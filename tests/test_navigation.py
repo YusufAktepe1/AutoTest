@@ -3,7 +3,9 @@ import pytest
 from playwright.sync_api import Page, expect
 
 
-@pytest.mark.parametrize(("path", "title"), [("/", "Giriş"), ("/contact", "İletişim")])
+@pytest.mark.parametrize(
+    ("path", "title"), [("/", "Giriş · AutoTest Demo"), ("/contact", "İletişim · AutoTest Demo")]
+)
 def test_sayfa_basliklari(page: Page, path, title):
     page.goto(path)
     expect(page).to_have_title(title)
