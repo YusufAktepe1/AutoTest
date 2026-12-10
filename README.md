@@ -11,6 +11,12 @@ Web siteleri için Playwright tabanlı test platformu. **Herhangi bir sitenin ad
 ## Özellikler
 
 - **Site kontrolü:** Adresi girin, kontrolleri işaretleyin, çalıştırın. Sayfa açılışı, konsol hataları, kırık bağlantılar, erişilebilirlik, SEO, mobil görünüm, HTTPS/güvenlik başlıkları ve metin arama. Sonuçlar başarılı / uyarı / başarısız olarak, ayrıntı ve ekran görüntüsüyle gelir.
+- **Tüm siteyi tarama:** Bağlantılardan ve site haritasından en fazla 50 sayfa bulunur, her sayfa kontrol edilir; tekrarlanan başlık/açıklama, kırık sayfalar ve site haritasında olup bağlantı verilmeyen sayfalar "Site geneli" başlığında toplanır.
+- **Önceki kontrolle karşılaştırma:** Aynı adres yeniden kontrol edilince puan değişimi, düzelen ve yeni çıkan sorunlar, ekran görüntüsünün piksel farkı (değişen yerler kırmızı) gösterilir.
+- **Derin erişilebilirlik:** axe-core ile WCAG 2.2 AA kuralları; bulgular Türkçe açıklamalı.
+- **Kodsuz senaryolar:** "Yaz, tıkla, şu yazı görünmeli" gibi adımlarla kod yazmadan senaryo kurup çalıştırma; her adımın ekran görüntüsü.
+- **PDF rapor:** Her çalıştırmanın raporu tek tıkla PDF olarak indirilebilir.
+- **Düzenli kontrol:** Seçili kontroller Windows Görev Zamanlayıcı ile her gün ya da her hafta kendiliğinden çalışır.
 - **Web arayüzü (React):** Testleri arayıp seçme, tarayıcı ve hedef adres belirleme, çalıştırmayı başlatma. Sonuçlar test bittikçe canlı olarak ekrana düşer. Çalıştırma geçmişi, hata ayrıntısı ve büyütülebilir ekran görüntüleri.
 - **Kendi kendine yeten test ortamı:** Hedef adres verilmezse içerideki demo uygulama (FastAPI) boş bir portta otomatik başlatılır. Testler dış bir siteye bağımlı değildir.
 - **Herhangi bir siteye yöneltilebilir:** `--target-url` (ya da arayüzdeki "Hedef adres") ile başka bir uygulama test edilebilir.
@@ -95,12 +101,26 @@ Rapor varsayılan olarak `reports/site/index.html` konumunda oluşur. Başarıs�
 
 Kontroller sitenin sahibinin göreceği sıradan istekler yapar; güvenlik açığı taraması, form gönderme ya da yük testi yapmaz. Yine de **yalnızca kendi sitelerinizi ya da test etme izniniz olan siteleri** kontrol edin. Bot koruması (CAPTCHA vb.) olan siteler kontrolü engelleyebilir.
 
+**Siteyi tarama:** Arayüzde "Kapsam" seçeneğinden ya da `--max-pages 25` ile. Yalnızca aynı alan adındaki sayfalara gidilir, robots.txt'nin kapattığı ve çıkış/yönetim gibi sayfalar atlanır, sayfalar arasında beklenir.
+
+**Karşılaştırma:** Arayüzden aynı adres yeniden kontrol edildiğinde bir önceki kontrolle otomatik karşılaştırılır. Komut satırında `--baseline runs/<id>/results.json` ile verilir.
+
+**PDF:** Çalıştırma sayfasındaki "PDF indir" düğmesi, komut satırında `--pdf` ya da `python -m autotest.pdf <rapor klasörü>`.
+
+**Düzenli kontrol:** Site kontrolü sayfasındaki "Düzenli kontrol" bölümü seçili ayarları kaydeder ve `AutoTest\<id>` adlı bir Windows görevi oluşturur. Görev yalnızca bilgisayar açık ve oturum açıkken çalışır; sonuçlar Geçmiş'te görünür. Silmek için aynı bölümdeki ✕ düğmesi (Windows görevi de silinir). `python -m autotest.schedule list` kayıtlı zamanlamaları listeler.
+
 Denemek için demo uygulamada bilerek hatalı yazılmış bir sayfa var:
 
 ```bash
 python -m uvicorn demo_app.app:app --port 8765
 python -m autotest.checks --url http://127.0.0.1:8765/ornek-hatali
 ```
+
+## Kodsuz senaryolar
+
+**Senaryolar** sekmesinde bir başlangıç adresi ve adımlar girilir. Öğeler ekranda görünen yazıyla tarif edilir (düğme yazısı, alan etiketi ya da ipucu yazısı); bulunamazsa CSS seçici (`#arama`) yazılabilir. İşlemler: adrese git, tıkla, yaz, listeden seç, kutuyu işaretle, tuşa bas, bekle, yazı görünmeli / görünmemeli, öğe görünmeli, adres / başlık şunu içermeli, ekran görüntüsü al. Bir adım başarısız olursa kalanlar atlanır ve hata Türkçe açıklanır.
+
+Senaryolar `scenarios/` klasöründe düz metin (JSON) olarak saklanır: **gerçek parolalarınızı kaydetmeyin**, test hesabı kullanın. "Gizli" işaretli değerler raporda `••••••` olarak görünür. "Örnek senaryoyu aç" düğmesi demo sitede giriş/çıkış senaryosunu yükler.
 
 ## Komut satırı (test paketi)
 
@@ -126,11 +146,14 @@ python -m autotest --target-url http://localhost:3000   # başka bir uygulama
 | Uç nokta | Açıklama |
 |---|---|
 | `GET /api/checks` | Kontrol kataloğu |
-| `POST /api/site-runs` | Site kontrolü başlatır: `{"url": "https://…", "checks": ["page_load", "seo_meta"], "params": {"text_present": {"text": "…"}}, "browser": "chromium"}` |
+| `POST /api/site-runs` | Site kontrolü başlatır: `{"url": "https://…", "checks": ["page_load", "seo_meta"], "params": {"text_present": {"text": "…"}}, "browser": "chromium", "max_pages": 1}` |
 | `GET /api/tests` | Test listesi (`?refresh=true` ile yeniden okur) |
 | `POST /api/runs` | Çalıştırma başlatır: `{"tests": [], "browser": "chromium", "target_url": null, "headed": false}`. Boş `tests` tüm testler demektir. Aynı anda tek çalıştırma yapılabilir (sürüyorsa `409`). |
 | `GET /api/runs` | Çalıştırma geçmişi ve süren çalıştırma |
-| `GET /api/runs/{id}` | Durum, sonuçlar ve konsol çıktısı |
+| `GET /api/runs/{id}` | Durum, sonuçlar, konsol çıktısı ve (varsa) önceki kontrolle karşılaştırma |
+| `GET /api/runs/{id}/pdf` | Raporun PDF'i (ilk istekte oluşturulur) |
+| `GET/POST /api/scenarios`, `PUT/DELETE /api/scenarios/{id}`, `POST /api/scenarios/{id}/run` | Kodsuz senaryolar |
+| `GET/POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/{id}/run` | Düzenli kontroller |
 | `GET /runs/{id}/...` | HTML rapor ve ekran görüntüleri |
 
 Etkileşimli API belgesi: <http://127.0.0.1:8000/docs>
@@ -144,7 +167,13 @@ autotest/
   runs.py       çalıştırmaları arka planda başlatan ve diskte saklayan yönetici
   server.py     web arayüzünün kullandığı FastAPI sunucusu
   fsutil.py     Windows'ta güvenli dosya yazma
-  checks/       kontrol kataloğu: base.py (tipler, kayıt), catalog.py (kontroller), runner.py, __main__.py
+  checks/       kontrol kataloğu: base.py, catalog.py, seo.py, axe.py, crawl.py (site tarama), runner.py
+  compare.py    iki çalıştırmanın bulgularını karşılaştırır
+  visual.py     ekran görüntüsü piksel farkı (tarayıcının canvas'ı ile)
+  scenarios.py  kodsuz senaryolar: doğrulama, saklama, çalıştırma
+  pdf.py        HTML raporu PDF'e çevirir
+  schedule.py   Windows Görev Zamanlayıcı ile düzenli kontroller
+  vendor/axe/   axe-core (MPL-2.0)
   __main__.py   `python -m autotest` girişi
 demo_app/
   app.py        test edilen örnek uygulama (giriş, panel, iletişim formu, /ornek-hatali)
@@ -158,6 +187,9 @@ tests/
   test_report.py        rapor üreticisinin birim testleri
   test_server.py        API testleri
   test_checks.py        kontrol kataloğunun testleri (sağlam ve hatalı sayfaya karşı)
+  test_compare.py       karşılaştırma ve görsel fark
+  test_scenarios.py     kodsuz senaryolar
+  test_schedule.py      düzenli kontroller (Görev Zamanlayıcı taklit edilir)
 .github/workflows/tests.yml
 ```
 
@@ -175,10 +207,10 @@ def test_ornek(page: Page):
 
 ## Bilinen kısıtlar ve sonraki adımlar
 
-- Siteye özel akışlar (giriş, form, sepet) için senaryolar şimdilik kodla yazılıyor; kod yazmadan adım adım senaryo oluşturucu planlanıyor.
-- Site kontrolleri yalnızca verilen tek sayfaya bakar; siteyi baştan sona taramaz.
-- Görsel regresyon (ekran görüntüsü karşılaştırması) henüz yok; referans görüntü ve piksel farkı eşiği planlanıyor.
-- Aynı anda tek çalıştırma yapılabiliyor. Çalışan bir işi arayüzden durdurma, paralel çalıştırma (`pytest-xdist`) ve çalıştırmaları karşılaştırma eklenecek.
+- Site taraması en fazla 50 sayfa ile sınırlı; JavaScript ile sonradan yüklenen bağlantılar bulunamayabilir.
+- Görsel karşılaştırma yalnızca açılış ekran görüntüsüne bakar; tarih, reklam gibi değişen içerikler de fark sayılır.
+- Düzenli kontroller yalnızca Windows'ta ve bilgisayar açıkken çalışır.
+- Aynı anda tek çalıştırma yapılabiliyor; zamanı gelen bir kontrol, başka çalıştırma sürüyorsa o sefer atlanır.
 - Arayüzde kimlik doğrulama yok; bu yüzden sunucu yalnızca yerel adrese bağlanır. İnternete açılmamalıdır.
 - Demo uygulamanın oturumları bellek içinde tutulur; yalnızca test amaçlıdır.
 

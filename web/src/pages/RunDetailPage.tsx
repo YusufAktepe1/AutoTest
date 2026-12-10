@@ -82,17 +82,19 @@ export default function RunDetailPage({ runId }: { runId: string }) {
   run.results.forEach((r) => counts[r.outcome]++);
   const results = [...run.results]
     .filter((r) => filter === "all" || r.outcome === filter)
-    .sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome]);
+    // senaryo adımları kendi sırasıyla, diğerleri sorunlar önce
+    .sort((a, b) => (run.kind === "scenario" ? 0 : ORDER[a.outcome] - ORDER[b.outcome]));
   const done = run.status !== "running";
   const total = s.total ?? run.results.length;
   const site = run.kind === "site";
-  const unit = site ? "Kontrol" : "Test";
+  const scenario = run.kind === "scenario";
+  const unit = site ? "Kontrol" : scenario ? "Adım" : "Test";
 
   return (
     <>
       <section className="panel">
         <div className="panel-head">
-          <h2>{site ? "Site kontrolü" : "Test çalıştırması"} <code>{run.id}</code></h2>
+          <h2>{site ? "Site kontrolü" : scenario ? `Senaryo: ${run.scenario_name}` : "Test çalıştırması"} <code>{run.id}</code></h2>
           <StatusBadge status={run.status} />
         </div>
         <dl className="meta">
@@ -103,7 +105,10 @@ export default function RunDetailPage({ runId }: { runId: string }) {
             {run.target_url ? <a href={run.target_url} target="_blank" rel="noreferrer">{run.target_url}</a> : "demo uygulama"}
           </dd></div>
           <div><dt>Kapsam</dt><dd>
-            {site ? `${run.checks?.length ?? 0} kontrol` : run.tests.length ? `${run.tests.length} seçili test` : "Tüm testler"}
+            {site
+              ? `${run.checks?.length ?? 0} kontrol${(run.max_pages ?? 1) > 1 ? `, en fazla ${run.max_pages} sayfa` : ""}`
+              : scenario ? <a href="#/scenarios">Senaryoyu düzenle</a>
+              : run.tests.length ? `${run.tests.length} seçili test` : "Tüm testler"}
           </dd></div>
         </dl>
         {!site && <div className="cards">
@@ -118,14 +123,19 @@ export default function RunDetailPage({ runId }: { runId: string }) {
           <p className="muted">{run.results.length} / {run.checks?.length ?? "?"} kontrol tamamlandı…</p>
         )}
         {done && run.results.length > 0 && (
-          <a className="button-link" href={fileUrl(run.id, "index.html")} target="_blank" rel="noreferrer">
-            HTML raporu aç ↗
-          </a>
+          <div className="report-links">
+            <a className="button-link" href={fileUrl(run.id, "index.html")} target="_blank" rel="noreferrer">
+              HTML raporu aç ↗
+            </a>
+            <a className="button-link" href={`/api/runs/${encodeURIComponent(run.id)}/pdf`} download>
+              PDF indir ⤓
+            </a>
+          </div>
         )}
       </section>
 
       {site && run.results.length > 0 && (
-        <SiteReport runId={run.id} results={run.results} done={done} onImage={setImage} />
+        <SiteReport runId={run.id} results={run.results} done={done} onImage={setImage} comparison={run.comparison} />
       )}
 
       {!site && run.results.length > 0 && (

@@ -677,7 +677,7 @@ def robots_blocks(rules: list[tuple[str, str]], path: str) -> str | None:
 @check("seo_crawl", "SEO: taranabilirlik (robots.txt ve site haritası)", "SEO",
        "Arama motorlarının sitenizi gezebilmesi için gereken robots.txt ve site haritası (sitemap.xml) "
        "dosyalarını ve http adresinin https'e yönlendirilip yönlendirilmediğini kontrol eder. "
-       "Siteye en fazla birkaç istek atar.")
+       "Siteye en fazla birkaç istek atar. Çok sayfalı taramada bir kez çalışır.", scope="site")
 def seo_crawl(ctx: CheckContext) -> CheckResult:
     f: list[Finding] = []
     here = urlparse(ctx.page.url)

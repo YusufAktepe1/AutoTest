@@ -48,18 +48,26 @@ autotest/
                  page fixture'ı, her testte ekran görüntüsü, results.json (canlı) + HTML rapor
   report.py      results.json + index.html; readable() ve strip_ansi() yardımcıları
   runs.py        RunManager: çalıştırmaları alt süreçte başlatır, runs/<id>/ altında saklar
-  server.py      FastAPI: /api/tests, /api/runs, /api/checks, /api/site-runs, /runs/* statik
+  server.py      FastAPI: /api/tests, /api/runs (+ /pdf), /api/checks, /api/site-runs, /api/scenarios,
+                 /api/schedules, /runs/* statik
+  compare.py     iki results.json'ın bulgu/puan farkı; visual.py ekran görüntüsü piksel farkı (canvas)
+  scenarios.py   kodsuz senaryolar (ACTIONS, validate, ScenarioStore, run_scenario); scenarios/ git'e girmez
+  pdf.py         index.html → PDF (Chromium page.pdf), runs/<id>/rapor.pdf önbellek
+  schedule.py    Windows Görev Zamanlayıcı (schtasks) ile düzenli kontroller; schedules/ git'e girmez
   fsutil.py      atomic_write_text (Windows'ta dosya kilidine karşı yeniden dener)
   checks/        kontrol kataloğu
     base.py      CheckDef, CheckContext, CheckResult, @check kaydı, sonuç sabitleri
     catalog.py   genel kontroller (yükleme, konsol, bağlantılar, erişilebilirlik, mobil, güvenlik)
     seo.py       6 SEO kontrolü (meta, içerik, görseller, sosyal/JSON-LD, robots/sitemap, hız)
-    runner.py    sayfayı bir kez yükler, seçilen kontrolleri sırayla çalıştırır
+    axe.py       axe-core (autotest/vendor/axe, MPL-2.0) ile WCAG; Türkçe kural metinleri TR sözlüğünde
+    crawl.py     site tarama: Discovery (bağlantı + sitemap, robots), merge_check, site_overview
+    runner.py    sayfa(ları) yükler, kontrolleri çalıştırır; --max-pages ile tarar, --baseline ile karşılaştırır
     __main__.py  komut satırı
 demo_app/        test edilen örnek site; /ornek-hatali bilerek hatalı sayfa (kontrollerin testi için)
-web/src/         pages/SiteCheckPage, NewRunPage (test paketi), RunListPage, RunDetailPage
+web/src/         pages/SiteCheckPage, ScenarioPage, NewRunPage (test paketi), RunListPage, RunDetailPage;
+                 components/SiteReport (site raporu + karşılaştırma), SchedulePanel
 tests/           test_login, test_contact_form, test_navigation (E2E), test_report, test_server,
-                 test_checks
+                 test_checks, test_compare, test_scenarios, test_schedule
 ```
 
 ## Sözleşmeler ve tuzaklar
@@ -84,7 +92,13 @@ tests/           test_login, test_contact_form, test_navigation (E2E), test_repo
   sakla (yalnızca dosya yolundaki `\` → `/`); görüntülerken `readable()` kullan.
 - **Alt süreç argümanları:** Kullanıcı girdisi (URL, test kimliği) alt sürece `--x=değer` biçiminde ya da
   `--` ayırıcısından sonra verilir; kabuk (shell) kullanılmaz. URL'ler yalnızca http/https olabilir.
-- Aynı anda tek çalıştırma (`409`). `runs/`, `reports/`, `web/dist/` git'e girmez.
+- Aynı anda tek çalıştırma (`409`). `runs/`, `reports/`, `web/dist/`, `scenarios/`, `schedules/` git'e girmez.
+- **Tarama sınırları:** `MAX_PAGES_LIMIT=50`, sayfalar arası `PAGE_DELAY`, tüm sitede `SITE_LINK_BUDGET`
+  bağlantı. `scope="site"` kontroller (ör. seo_crawl) yalnızca ilk sayfada çalışır. Gevşetme.
+- **Senaryolar** kullanıcının kendi akışını çalıştırır (form doldurma dahil); bu kontrol kataloğu değildir.
+  Gizli değerler (`secret`) adım adlarında ve raporda maskelenir; senaryo dosyaları düz metindir.
+- **Zamanlama testleri** `schedule._schtasks`'ı taklit eder; testlerde gerçek Windows görevi oluşturma.
+  Görev, `schedules/<id>.bat` üzerinden `python -m autotest.schedule run <id>` çalıştırır.
 
 ## Doğrulama
 

@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { fileUrl } from "../api";
 import { groupBy } from "../format";
-import type { Finding, FindingLevel, TestResult } from "../types";
+import { formatDate } from "../format";
+import type {
+  ComparedProblem, Comparison, Finding, FindingLevel, PageSummary, TestResult, VisualDiff,
+} from "../types";
 
 /** Puanı sade bir yargıya çevirir; raporun en üstünde gösterilir. */
 export function verdict(score: number): { label: string; text: string; tone: "good" | "fair" | "poor" } {
@@ -28,15 +31,21 @@ export function groupFindings(findings: Finding[]): (Finding & { count: number }
   const groups = new Map<string, Finding & { count: number; details: string[] }>();
   for (const f of findings) {
     const key = [f.level, f.title, f.why, f.fix].join("\u0000");
+    // Çok sayfalı taramada her satırın başında bulgunun bulunduğu sayfa yazar.
+    const line = f.page ? (f.detail ? `${f.page}: ${f.detail}` : f.page) : f.detail;
     const g = groups.get(key);
     if (g) {
       g.count++;
-      if (f.detail) g.details.push(f.detail);
+      if (line) g.details.push(line);
     } else {
-      groups.set(key, { ...f, count: 1, details: f.detail ? [f.detail] : [] });
+      groups.set(key, { ...f, count: 1, details: line ? [line] : [] });
     }
   }
-  return [...groups.values()].map(({ details, ...g }) => ({ ...g, detail: details.join("\n") }));
+  const LIMIT = 15;
+  return [...groups.values()].map(({ details, ...g }) => ({
+    ...g,
+    detail: details.slice(0, LIMIT).join("\n") + (details.length > LIMIT ? `\n… ve ${details.length - LIMIT} tane daha` : ""),
+  }));
 }
 
 function scoreTone(score: number) {
@@ -88,7 +97,7 @@ function CheckCard({ runId, r, onImage }: { runId: string; r: TestResult; onImag
   const score = r.extra?.score;
 
   return (
-    <article className={`check-card c-${r.outcome}`} id={`kontrol-${r.extra?.check_id}`}>
+    <article className={`result-card c-${r.outcome}`} id={`kontrol-${r.extra?.check_id}`}>
       <header className="check-head">
         <div>
           <h3>{r.name}</h3>
@@ -122,8 +131,135 @@ function CheckCard({ runId, r, onImage }: { runId: string; r: TestResult; onImag
   );
 }
 
-export default function SiteReport({ runId, results, done, onImage }: {
-  runId: string; results: TestResult[]; done: boolean; onImage: (src: string) => void;
+function ProblemList({ items, total, tone }: { items: ComparedProblem[]; total: number; tone: "fixed" | "new" }) {
+  return (
+    <ul className={`diff-list ${tone}`}>
+      {items.map((p, i) => (
+        <li key={i}>
+          <span className="diff-mark">{tone === "fixed" ? "✓" : "✗"}</span>
+          <span>
+            <b>{p.title}</b>
+            <span className="muted small"> — {p.check}{p.page ? ` · ${p.page}` : ""}</span>
+            {p.detail && <span className="finding-detail block">{p.detail}</span>}
+          </span>
+        </li>
+      ))}
+      {total > items.length && <li className="muted small">… ve {total - items.length} tane daha</li>}
+    </ul>
+  );
+}
+
+function VisualPanel({ runId, v, onImage }: { runId: string; v: VisualDiff; onImage: (src: string) => void }) {
+  const sizeChanged = v.size_before[0] !== v.size_after[0] || v.size_before[1] !== v.size_after[1];
+  const shots: [string, string][] = [["Önceki", v.before], ["Şimdi", v.after], ["Fark (kırmızı: değişen yerler)", v.diff]];
+  return (
+    <div className="visual">
+      <h3>
+        Görünüm: {v.significant
+          ? <span className="t-warn">sayfanın %{v.changed_pct} kadarı değişti</span>
+          : <span className="t-ok">belirgin bir değişiklik yok (%{v.changed_pct})</span>}
+      </h3>
+      {sizeChanged && (
+        <p className="muted small">Sayfa boyutu değişti: {v.size_before.join("×")} → {v.size_after.join("×")} piksel.</p>
+      )}
+      <div className="visual-shots">
+        {shots.map(([label, path]) => (
+          <button key={label} className="thumb-btn shot" onClick={() => onImage(fileUrl(runId, path))}>
+            <img className="thumb" loading="lazy" src={fileUrl(runId, path)} alt={label} />
+            <span className="muted small">{label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="muted small">
+        Tarih, saat, reklam ya da dönen görseller gibi her açılışta değişen içerikler de fark olarak görünebilir.
+      </p>
+    </div>
+  );
+}
+
+function ComparisonPanel({ c, runId, onImage }: { c: Comparison; runId: string; onImage: (src: string) => void }) {
+  const delta = c.score_before !== null && c.score_after !== null ? c.score_after - c.score_before : null;
+  return (
+    <section className="panel comparison">
+      <div className="panel-head">
+        <h2>Önceki kontrolle karşılaştırma</h2>
+        <a className="small" href={`#/runs/${c.previous_id}`}>Önceki kontrol: {c.previous_started_at ? formatDate(c.previous_started_at) : c.previous_id} →</a>
+      </div>
+      <div className="diff-summary">
+        {delta !== null && (
+          <div className="diff-score">
+            <span className="muted">Puan</span>
+            <b>{c.score_before} → {c.score_after}</b>
+            <span className={delta > 0 ? "t-ok" : delta < 0 ? "t-err" : "muted"}>
+              {delta > 0 ? `▲ ${delta} puan arttı` : delta < 0 ? `▼ ${-delta} puan düştü` : "değişmedi"}
+            </span>
+          </div>
+        )}
+        <div className="diff-count t-ok"><b>{c.fixed_count}</b> sorun düzeldi</div>
+        <div className="diff-count t-err"><b>{c.new_count}</b> yeni sorun</div>
+      </div>
+      {c.fixed_count === 0 && c.new_count === 0 && (
+        <p className="muted">
+          {c.still_count
+            ? `Sorunlarda değişiklik yok: önceki kontrolde bulunan ${c.still_count} sorun hâlâ duruyor.`
+            : "İki kontrolde de sorun bulunmadı."}
+        </p>
+      )}
+      {c.checks.length > 0 && (
+        <div className="diff-checks">
+          {c.checks.map((x) => (
+            <span key={x.check_id} className={`chip ${x.after > x.before ? "up" : "down"}`}>
+              {x.name}: {x.before} → {x.after}
+            </span>
+          ))}
+        </div>
+      )}
+      {c.new_count > 0 && (
+        <details open>
+          <summary><strong className="t-err">Yeni çıkan sorunlar ({c.new_count})</strong></summary>
+          <ProblemList items={c.new} total={c.new_count} tone="new" />
+        </details>
+      )}
+      {c.fixed_count > 0 && (
+        <details>
+          <summary><strong className="t-ok">Düzelen sorunlar ({c.fixed_count})</strong></summary>
+          <ProblemList items={c.fixed} total={c.fixed_count} tone="fixed" />
+        </details>
+      )}
+      {c.visual && <VisualPanel runId={runId} v={c.visual} onImage={onImage} />}
+      {c.compared_checks > 0 && <p className="muted small">İki kontrolde de seçili olan {c.compared_checks} kontrol karşılaştırıldı.</p>}
+    </section>
+  );
+}
+
+function PagesTable({ pages }: { pages: PageSummary[] }) {
+  const sorted = [...pages].sort((a, b) => (a.score ?? -1) - (b.score ?? -1));
+  return (
+    <section className="panel">
+      <h2>Taranan sayfalar ({pages.length})</h2>
+      <p className="muted small">En düşük puanlı sayfalar üstte. Sayfanın bulguları aşağıdaki kontrollerde, sayfa adresiyle birlikte listelenir.</p>
+      <table className="table pages-table">
+        <thead><tr><th>Sayfa</th><th>Puan</th><th>Sorun</th><th>Öneri</th></tr></thead>
+        <tbody>
+          {sorted.map((p) => (
+            <tr key={p.url}>
+              <td className="truncate-wide">
+                <a href={p.url} target="_blank" rel="noreferrer">{p.path}</a>
+                {(p.error || p.status >= 400) && <div className="small t-err">{p.error || `HTTP ${p.status}`}</div>}
+              </td>
+              <td>{p.score !== null ? <b className={scoreTone(p.score)}>{p.score}</b> : "—"}</td>
+              <td className={p.errors ? "t-err" : "muted"}>{p.errors}</td>
+              <td className={p.warnings ? "t-warn" : "muted"}>{p.warnings}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+export default function SiteReport({ runId, results, done, onImage, comparison }: {
+  runId: string; results: TestResult[]; done: boolean; onImage: (src: string) => void; comparison?: Comparison | null;
 }) {
   const [category, setCategory] = useState<string>("all");
   const overall = averageScore(results);
@@ -136,6 +272,7 @@ export default function SiteReport({ runId, results, done, onImage }: {
     .filter((r) => category === "all" || r.module === category)
     .sort((a, b) => (a.extra?.score ?? 101) - (b.extra?.score ?? 101));
   const v = overall !== null ? verdict(overall) : null;
+  const pages = results.find((r) => r.extra?.pages)?.extra?.pages;
 
   return (
     <>
@@ -176,6 +313,9 @@ export default function SiteReport({ runId, results, done, onImage }: {
         </p>
       </section>
 
+      {comparison && <ComparisonPanel c={comparison} runId={runId} onImage={onImage} />}
+      {pages && pages.length > 0 && <PagesTable pages={pages} />}
+
       {errors.length > 0 && (
         <section className="panel">
           <h2>Önce bunları düzeltin</h2>
@@ -205,7 +345,7 @@ export default function SiteReport({ runId, results, done, onImage }: {
           </button>
         ))}
       </div>
-      <div className="check-list">
+      <div className="result-list">
         {shown.map((r) => <CheckCard key={r.nodeid} runId={runId} r={r} onImage={onImage} />)}
       </div>
     </>

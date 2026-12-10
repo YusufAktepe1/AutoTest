@@ -1,7 +1,7 @@
 export type Browser = "chromium" | "firefox" | "webkit";
 export type RunStatus = "running" | "passed" | "failed" | "interrupted";
 export type Outcome = "passed" | "warning" | "failed" | "error" | "skipped";
-export type RunKind = "tests" | "site";
+export type RunKind = "tests" | "site" | "scenario";
 
 export interface TestItem {
   id: string;
@@ -31,6 +31,32 @@ export interface RunMeta {
   summary: RunSummary;
   kind?: RunKind;
   checks?: string[];
+  max_pages?: number;
+  scenario_id?: string;
+  scenario_name?: string;
+}
+
+export interface ScenarioStep {
+  action: string;
+  target: string;
+  value: string;
+  secret?: boolean;
+}
+
+export interface Scenario {
+  id?: string;
+  name: string;
+  start_url: string;
+  steps: ScenarioStep[];
+  updated_at?: string;
+}
+
+export interface ScenarioAction {
+  id: string;
+  label: string;
+  target: string | null;
+  value: string | null;
+  hint: string;
 }
 
 export interface TestResult {
@@ -54,6 +80,7 @@ export interface Finding {
   detail: string;
   why: string;
   fix: string;
+  page?: string;
 }
 
 export interface CheckExtra {
@@ -62,11 +89,59 @@ export interface CheckExtra {
   score?: number | null;
   description?: string;
   findings?: Finding[];
+  pages_checked?: number;
+  pages?: PageSummary[];
+}
+
+export interface PageSummary {
+  url: string;
+  path: string;
+  status: number;
+  score: number | null;
+  errors: number;
+  warnings: number;
+  error: string;
 }
 
 export interface RunDetail extends RunMeta {
   results: TestResult[];
   log: string;
+  comparison?: Comparison | null;
+}
+
+export interface ComparedProblem {
+  check_id: string;
+  check: string;
+  level: FindingLevel;
+  title: string;
+  page: string;
+  detail: string;
+}
+
+/** Aynı adrese yapılmış bir önceki site kontrolüyle karşılaştırma. */
+export interface Comparison {
+  previous_id: string;
+  previous_started_at: string;
+  compared_checks: number;
+  score_before: number | null;
+  score_after: number | null;
+  fixed_count: number;
+  new_count: number;
+  still_count?: number;
+  fixed: ComparedProblem[];
+  new: ComparedProblem[];
+  checks: { check_id: string; name: string; before: number; after: number }[];
+  visual?: VisualDiff | null;
+}
+
+export interface VisualDiff {
+  before: string;
+  after: string;
+  diff: string;
+  changed_pct: number;
+  significant: boolean;
+  size_before: [number, number];
+  size_after: [number, number];
 }
 
 export interface RunRequest {
@@ -98,4 +173,21 @@ export interface SiteRunRequest {
   params: Record<string, Record<string, string>>;
   browser: Browser;
   headed: boolean;
+  max_pages?: number;
+}
+
+export interface ScheduleRequest extends SiteRunRequest {
+  name: string;
+  frequency: "daily" | "weekly";
+  time: string;
+  weekday: string;
+  pdf: boolean;
+}
+
+export interface Schedule extends ScheduleRequest {
+  id: string;
+  description: string;
+  created_at: string;
+  last_run_id?: string;
+  last_run_at?: string;
 }

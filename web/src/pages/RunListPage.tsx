@@ -54,7 +54,7 @@ export default function RunListPage() {
             {runs.map((r) => (
               <tr key={r.id} onClick={() => navigate(`/runs/${r.id}`)}>
                 <td><StatusBadge status={r.status} /></td>
-                <td>{r.kind === "site" ? "Site kontrolü" : "Test paketi"}</td>
+                <td>{r.kind === "site" ? "Site kontrolü" : r.kind === "scenario" ? `Senaryo: ${r.scenario_name ?? ""}` : "Test paketi"}</td>
                 <td><a href={`#/runs/${r.id}`}>{formatDate(r.started_at)}</a></td>
                 <td>
                   {r.summary.total !== undefined ? (

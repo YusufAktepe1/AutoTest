@@ -4,6 +4,7 @@
     python -m autotest.checks --url https://example.com
     python -m autotest.checks --url https://example.com --checks page_load,seo_meta,mobile
     python -m autotest.checks --url https://example.com --checks text_present --text "Hakkımızda"
+    python -m autotest.checks --url https://example.com --max-pages 25     (siteyi tara)
     python -m autotest.checks --list
 """
 from __future__ import annotations
@@ -28,6 +29,10 @@ def main() -> int:
     p.add_argument("--browser-name", default="chromium", choices=["chromium", "firefox", "webkit"])
     p.add_argument("--headed", action="store_true")
     p.add_argument("--report-dir", default="reports/site")
+    p.add_argument("--max-pages", type=int, default=1,
+                   help="1: yalnızca verilen sayfa; daha büyükse siteyi tarayıp en fazla bu kadar sayfayı kontrol eder (≤50)")
+    p.add_argument("--baseline", default="", help="Karşılaştırılacak önceki çalıştırmanın results.json dosyası")
+    p.add_argument("--pdf", action="store_true", help="Raporun PDF kopyasını da üret (rapor.pdf)")
     p.add_argument("--list", action="store_true", help="Kontrolleri listele ve çık")
     a = p.parse_args()
 
@@ -44,9 +49,17 @@ def main() -> int:
     if a.text:
         params.setdefault("text_present", {})["text"] = a.text
     try:
-        results = run_checks(a.url, ids, params, Path(a.report_dir), a.browser_name, a.headed)
+        results = run_checks(a.url, ids, params, Path(a.report_dir), a.browser_name, a.headed,
+                             max_pages=a.max_pages, baseline=Path(a.baseline) if a.baseline else None)
     except ValueError as exc:
         p.error(str(exc))
+    if a.pdf:
+        from autotest.pdf import PDF_NAME, html_to_pdf  # noqa: PLC0415
+
+        try:
+            print(f"PDF rapor: {html_to_pdf(Path(a.report_dir) / 'index.html', Path(a.report_dir) / PDF_NAME)}")
+        except (FileNotFoundError, RuntimeError) as exc:
+            print(f"PDF oluşturulamadı: {exc}", file=sys.stderr)
     return 1 if any(r["outcome"] in (FAILED, ERROR) for r in results) else 0
 
 

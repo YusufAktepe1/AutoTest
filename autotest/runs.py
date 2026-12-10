@@ -41,6 +41,9 @@ class RunMeta:
     summary: dict = field(default_factory=dict)
     kind: str = "tests"  # tests (pytest paketi) | site (kontrol kataloğu)
     checks: list[str] = field(default_factory=list)
+    max_pages: int = 1  # site kontrolünde taranacak en fazla sayfa
+    scenario_id: str = ""  # kodsuz senaryo çalıştırmasında senaryonun kimliği
+    scenario_name: str = ""
 
 
 class AlreadyRunning(Exception):
@@ -61,13 +64,15 @@ def collect_tests(root: Path = PROJECT_ROOT) -> list[str]:
 
 
 class RunManager:
-    def __init__(self, runs_dir: Path, root: Path = PROJECT_ROOT):
+    def __init__(self, runs_dir: Path, root: Path = PROJECT_ROOT, mark_interrupted: bool = True):
         self.runs_dir = runs_dir
         self.root = root
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._active: str | None = None
-        self._mark_interrupted()
+        # Zamanlanmış görev gibi ikinci bir süreç, sunucunun süren çalıştırmalarını "yarıda kaldı" saymamalı.
+        if mark_interrupted:
+            self._mark_interrupted()
 
     # ------------------------------------------------------------------ disk
     def _dir(self, run_id: str) -> Path:
@@ -106,15 +111,42 @@ class RunManager:
         meta = self._read_meta(run_id)
         d = self._dir(run_id)
         results_path = d / "results.json"
-        results = []
+        results, comparison = [], None
         if results_path.exists():
             try:
-                results = json.loads(results_path.read_text(encoding="utf-8"))["results"]
+                data = json.loads(results_path.read_text(encoding="utf-8"))
+                results = data["results"]
+                comparison = data.get("meta", {}).get("comparison")
             except (OSError, ValueError, KeyError):
                 results = []  # dosya o an yazılıyor olabilir; bir sonraki sorguda gelir
         log_path = d / "log.txt"
         log = log_path.read_text(encoding="utf-8", errors="replace")[-20000:] if log_path.exists() else ""
-        return {**asdict(meta), "results": results, "log": log}
+        return {**asdict(meta), "results": results, "log": log, "comparison": comparison}
+
+    def pdf(self, run_id: str) -> Path:
+        """Çalıştırmanın HTML raporunu PDF'e çevirir (bir kez; sonra diskteki kopya kullanılır)."""
+        meta = self._read_meta(run_id)
+        d = self._dir(run_id)
+        html, pdf = d / "index.html", d / "rapor.pdf"
+        if meta.status == "running" or not html.exists():
+            raise FileNotFoundError("Rapor henüz hazır değil; çalıştırma bitince tekrar deneyin.")
+        if pdf.exists() and pdf.stat().st_mtime >= html.stat().st_mtime:
+            return pdf
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        proc = subprocess.run([sys.executable, "-m", "autotest.pdf", str(d)], cwd=self.root, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=180, env=env)
+        if proc.returncode != 0 or not pdf.exists():
+            raise RuntimeError((proc.stderr or proc.stdout).strip().splitlines()[-1] if (proc.stderr or proc.stdout)
+                               else "PDF oluşturulamadı.")
+        return pdf
+
+    def previous_site_run(self, url: str, before_id: str) -> str | None:
+        """Aynı adrese yapılmış, tamamlanmış en son site kontrolünün kimliği."""
+        for m in self.list():
+            if (m["id"] < before_id and m.get("kind") == "site" and m.get("target_url") == url
+                    and m["status"] in ("passed", "failed") and (self.runs_dir / m["id"] / "results.json").exists()):
+                return m["id"]
+        return None
 
     @property
     def active(self) -> str | None:
@@ -147,12 +179,35 @@ class RunManager:
         threading.Thread(target=self._run, args=(meta, cmd, run_dir), daemon=True).start()
         return asdict(meta)
 
-    def start_checks(self, url: str, checks: list[str], params: dict, browser: str, headed: bool) -> dict:
+    def start_checks(self, url: str, checks: list[str], params: dict, browser: str, headed: bool,
+                     max_pages: int = 1, wait: bool = False, pdf: bool = False) -> dict:
         """Kontrol kataloğundan seçilen kontrolleri bir siteye uygular."""
         meta, run_dir = self._new_run(browser=browser, target_url=url, headed=headed, tests=[],
-                                      kind="site", checks=checks)
+                                      kind="site", checks=checks, max_pages=max_pages)
         cmd = [sys.executable, "-m", "autotest.checks", f"--url={url}", f"--checks={','.join(checks)}",
                f"--params-json={json.dumps(params, ensure_ascii=False)}", "--browser-name", browser,
+               "--report-dir", str(run_dir), f"--max-pages={int(max_pages)}"]
+        previous = self.previous_site_run(url, meta.id)
+        if previous:
+            cmd.append(f"--baseline={self.runs_dir / previous / 'results.json'}")
+        if headed:
+            cmd.append("--headed")
+        if pdf:
+            cmd.append("--pdf")
+        if wait:  # zamanlanmış görev: bitene kadar bekle
+            self._run(meta, cmd, run_dir)
+        else:
+            threading.Thread(target=self._run, args=(meta, cmd, run_dir), daemon=True).start()
+        return asdict(meta)
+
+    def start_scenario(self, scenario: dict, browser: str, headed: bool) -> dict:
+        """Kodsuz bir senaryoyu çalıştırır; senaryonun o anki hali çalıştırma klasörüne kopyalanır."""
+        meta, run_dir = self._new_run(browser=browser, target_url=scenario["start_url"], headed=headed, tests=[],
+                                      kind="scenario", scenario_id=scenario.get("id", ""),
+                                      scenario_name=scenario["name"])
+        path = run_dir / "scenario.json"
+        atomic_write_text(path, json.dumps(scenario, ensure_ascii=False, indent=2))
+        cmd = [sys.executable, "-m", "autotest.scenarios", f"--file={path}", "--browser-name", browser,
                "--report-dir", str(run_dir)]
         if headed:
             cmd.append("--headed")

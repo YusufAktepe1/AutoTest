@@ -64,8 +64,17 @@ FAVICON_SVG = (
 )
 
 
+# Her sayfanın kendi açıklaması var; site taraması aynı açıklamayı kullanan sayfaları uyarı olarak bildirir.
+DESCRIPTIONS = {
+    "Giriş": "AutoTest örnek sitesine giriş yapın: e-posta ve parola ile oturum açarak test edilen panel sayfasına ulaşın.",
+    "Hakkında": "AutoTest örnek sitesi hakkında: çok sayfalı site taramasının ve otomatik testlerin nasıl çalıştığını öğrenin.",
+    "İletişim": "AutoTest örnek sitesinin iletişim formu: ad, e-posta ve mesaj alanlarıyla form doğrulamasını deneyin.",
+}
+
+
 def page(title: str, body: str, request: Request | None = None) -> HTMLResponse:
     full_title = f"{title} · {SITE_NAME}"
+    description = DESCRIPTIONS.get(title, DESCRIPTION)
     head_extra = ""
     if request is not None:
         url = str(request.url.replace(query=None, fragment=None))
@@ -76,7 +85,7 @@ def page(title: str, body: str, request: Request | None = None) -> HTMLResponse:
             f"<link rel='canonical' href='{html.escape(url)}'>"
             f"<link rel='icon' href='/favicon.svg' type='image/svg+xml'>"
             f"<meta property='og:title' content='{html.escape(full_title)}'>"
-            f"<meta property='og:description' content='{DESCRIPTION}'>"
+            f"<meta property='og:description' content='{description}'>"
             f"<meta property='og:image' content='{base}/paylasim.png'>"
             f"<meta property='og:url' content='{html.escape(url)}'>"
             f"<meta property='og:type' content='website'>"
@@ -86,7 +95,7 @@ def page(title: str, body: str, request: Request | None = None) -> HTMLResponse:
     return HTMLResponse(
         f"<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'>"
         f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<meta name='description' content='{DESCRIPTION}'>"
+        f"<meta name='description' content='{description}'>"
         f"<title>{html.escape(full_title)}</title>{head_extra}<style>{STYLE}</style></head>"
         f"<body>{body}{FOOTER}</body></html>"
     )
@@ -102,7 +111,7 @@ def robots(request: Request):
 @app.get("/sitemap.xml")
 def sitemap(request: Request):
     base = str(request.base_url).rstrip("/")
-    urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/contact"))
+    urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/hakkinda", "/contact"))
     return Response(
         f"<?xml version='1.0' encoding='UTF-8'?>"
         f"<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>{urls}</urlset>",
@@ -147,6 +156,7 @@ BAD_PAGE = """<!DOCTYPE html>
   <input type="text" name="arama">
   <button></button>
   <div style="width:1200px;background:#eee">Mobilde taşan geniş kutu</div>
+  <p style="color:#cfcfcf;background:#fff">Zor okunan açık gri yazı</p>
   <script>console.error("Örnek konsol hatası"); undefinedFunction();</script>
 </body></html>"""
 
@@ -161,7 +171,7 @@ def current_user(request: Request) -> str | None:
 
 
 def nav(user: str | None) -> str:
-    links = "<a href='/dashboard'>Panel</a><a href='/contact'>İletişim</a>"
+    links = "<a href='/dashboard'>Panel</a><a href='/hakkinda'>Hakkında</a><a href='/contact'>İletişim</a>"
     if user:
         links += "<a href='/logout' data-testid='logout'>Çıkış</a>"
     return f"<nav>{links}</nav>"
@@ -184,7 +194,7 @@ def login_form(error: str = "", email: str = "") -> str:
 def index(request: Request):
     if current_user(request):
         return RedirectResponse("/dashboard", status_code=303)
-    return page("Giriş", login_form(), request)
+    return page("Giriş", nav(None) + login_form(), request)
 
 
 @app.post("/login", response_class=HTMLResponse)
@@ -218,6 +228,17 @@ def dashboard(request: Request):
         "Panel",
         f"{nav(user)}<h1>Panel</h1>"
         f"<p data-testid='welcome'>Hoş geldin, {html.escape(user)}</p>",
+        request,
+    )
+
+
+@app.get("/hakkinda", response_class=HTMLResponse)
+def about(request: Request):
+    return page(
+        "Hakkında",
+        nav(current_user(request)) + "<h1>Bu örnek site hakkında</h1>"
+        "<p>Bu sayfa, AutoTest'in çok sayfalı site taramasını denemek için vardır. Tarama; giriş, hakkında ve "
+        "iletişim sayfalarını bağlantılardan ve site haritasından bulur, her birini ayrı ayrı kontrol eder.</p>",
         request,
     )
 

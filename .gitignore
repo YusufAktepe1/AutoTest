@@ -8,3 +8,5 @@ runs/
 
 web/node_modules/
 web/dist/
+scenarios/
+schedules/

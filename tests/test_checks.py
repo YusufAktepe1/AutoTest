@@ -46,7 +46,8 @@ def outcomes(results: dict) -> dict[str, str]:
     return {k: v["outcome"] for k, v in results.items() if not k.startswith("_")}
 
 
-GENERAL = {"page_load", "console_errors", "broken_links", "accessibility", "mobile", "security", "text_present"}
+GENERAL = {"page_load", "console_errors", "broken_links", "accessibility", "accessibility_axe", "mobile", "security",
+           "text_present"}
 SEO = {"seo_meta", "seo_content", "seo_images", "seo_social", "seo_crawl", "seo_speed"}
 
 
@@ -71,6 +72,7 @@ def test_hatali_sayfadaki_sorunlar_yakalanir(bad):
         "console_errors": "failed",
         "broken_links": "failed",
         "accessibility": "failed",
+        "accessibility_axe": "failed",
         "mobile": "failed",
         "security": "warning",
         "text_present": "failed",
@@ -132,6 +134,8 @@ def test_puanlar(good, bad):
         ("accessibility", ["Sayfa dili belirtilmemiş", "alt metni", "Etiketi olmayan form alanı",
                            "Düğme: button", "Bağlantı: a[href=\"/ornek-hatali\"]", "h2 → h4"]),
         ("mobile", ["yana taşıyor", "div", "viewport"]),
+        ("accessibility_axe", ["kontrast yetersiz", "Görselin açıklaması (alt metni) yok", "Form alanının etiketi yok",
+                               "Düğmenin okunabilir bir adı yok", "Sayfa dili belirtilmemiş"]),
         ("security", ["HTTPS", "CSP"]),
         ("seo_meta", ["Sayfa başlığı çok kısa", "\"X\" (1 karakter)", "meta description", "canonical",
                       "viewport"]),
@@ -153,6 +157,11 @@ def test_saglam_sayfada_seo_iyi_yanlar_gorunur(good):
               "Paylaşım görseli erişilebilir", "Yapılandırılmış veri var", "Site haritası var",
               "robots.txt var ve bu sayfayı engellemiyor", "Sayfa sıkıştırılarak gönderiliyor"]:
         assert t in titles, t
+
+
+def test_axe_bulgulari_rehber_baglantisi_icerir(bad):
+    problems = [f for f in findings(bad["accessibility_axe"]) if f["level"] in ("error", "warning")]
+    assert problems and all("dequeuniversity.com" in f["fix"] for f in problems)
 
 
 def test_calisan_baglanti_kirik_sayilmaz(bad):
@@ -213,3 +222,44 @@ def test_robots_kurallari(robots, path, blocked):
 def test_robots_sitemap_satiri():
     _, sitemaps = robots_rules("User-agent: *\nAllow: /\nSitemap: https://a.com/sitemap.xml  # not")
     assert sitemaps == ["https://a.com/sitemap.xml"]
+
+
+# ---------------------------------------------------------------- çok sayfalı tarama
+@pytest.fixture(scope="module")
+def crawl(base_url, tmp_path_factory, browser_name):
+    return run_cli(f"{base_url}/", tmp_path_factory.mktemp("crawl"), browser_name, "--max-pages", "10",
+                   "--checks", "page_load,broken_links,seo_meta,seo_crawl")
+
+
+def test_tarama_sayfalari_bulur(crawl):
+    overview = crawl["site_overview"]
+    paths = [p["path"] for p in overview["extra"]["pages"]]
+    # /dashboard giriş sayfasına yönlendirdiği için tekrar sayılmaz; /ornek-hatali robots.txt ile kapalı
+    assert sorted(paths) == ["/", "/contact", "/hakkinda"], crawl["_log"]
+    assert overview["outcome"] == "passed"
+    assert {f["title"] for f in overview["extra"]["findings"]} >= {"Her sayfanın başlığı farklı",
+                                                                  "Her sayfanın açıklaması farklı"}
+    assert crawl["seo_meta"]["extra"]["pages_checked"] == 3
+    assert crawl["seo_crawl"]["extra"]["pages_checked"] == 1  # site geneli kontrol bir kez çalışır
+    assert {f["page"] for f in findings(crawl["seo_meta"])} == {"/", "/contact", "/hakkinda"}
+    assert crawl["_exit"] == 0
+
+
+def test_tarama_html_raporu(crawl, tmp_path_factory):
+    from autotest.report import render_site_html  # noqa: PLC0415
+
+    results = [v for k, v in crawl.items() if not k.startswith("_")]
+    html = render_site_html(results, {"target": "x", "started_at": "2026-01-01T10:00:00", "browser": "c", "duration": 1})
+    assert "Taranan sayfalar (3)" in html and "/hakkinda" in html
+
+
+def test_tarama_adresleri():
+    from autotest.checks.crawl import crawlable, normalize  # noqa: PLC0415
+
+    host = "site.com"
+    assert normalize("https://site.com#ust") == "https://site.com/"
+    assert crawlable("https://site.com/urunler?sayfa=2", host)
+    assert not crawlable("https://baska.com/", host)
+    assert not crawlable("https://site.com/katalog.pdf", host)
+    assert not crawlable("https://site.com/logout", host)
+    assert not crawlable("mailto:a@site.com", host)

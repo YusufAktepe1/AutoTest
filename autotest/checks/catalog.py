@@ -18,10 +18,10 @@ VERY_SLOW_LOAD_SECONDS = 10.0
 MAX_LINKS = 40
 
 
-def screenshot(page, report_dir: str, name: str, full_page: bool = True) -> str:
-    rel = Path("screenshots") / f"{name}.png"
-    (Path(report_dir) / rel.parent).mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(Path(report_dir) / rel), full_page=full_page)
+def screenshot(ctx: CheckContext, page, name: str, full_page: bool = True) -> str:
+    rel = Path("screenshots") / f"{ctx.slug}{name}.png"
+    (Path(ctx.report_dir) / rel.parent).mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(Path(ctx.report_dir) / rel), full_page=full_page)
     return rel.as_posix()
 
 
@@ -43,7 +43,7 @@ def page_load(ctx: CheckContext) -> CheckResult:
         )])
     status = ctx.response.status if ctx.response else 0
     secs = ctx.load_seconds or 0
-    shot = screenshot(ctx.page, ctx.report_dir, "page_load")
+    shot = screenshot(ctx, ctx.page, "page_load")
     findings: list[Finding] = []
     if status >= 400:
         findings.append(Finding(
@@ -120,7 +120,13 @@ def broken_links(ctx: CheckContext) -> CheckResult:
         if u.scheme in ("http", "https") and u.netloc == base.netloc and absolute not in links:
             links.append(absolute)
 
-    checked = links[:MAX_LINKS]
+    # Çok sayfalı taramada aynı bağlantı bir kez açılır ve tüm site için toplam bir sınır vardır.
+    already: set[str] = ctx.site.setdefault("checked_links", set())
+    budget = ctx.site.get("link_budget", MAX_LINKS)
+    fresh = [l for l in links if l not in already]
+    checked = fresh[:max(0, min(MAX_LINKS, budget))]
+    ctx.site["link_budget"] = budget - len(checked)
+    already.update(checked)
     findings: list[Finding] = []
     for link in checked:
         problem = None
@@ -149,9 +155,14 @@ def broken_links(ctx: CheckContext) -> CheckResult:
             fix="Dosyanın sunucuda olduğundan ve adresinin doğru yazıldığından emin olun.",
         ))
 
-    note = f" (ilk {MAX_LINKS} tanesi)" if len(links) > MAX_LINKS else ""
+    note = f" (ilk {len(checked)} tanesi)" if len(fresh) > len(checked) else ""
+    if len(fresh) < len(links):
+        note += f"; {len(links) - len(fresh)} bağlantı başka sayfada zaten kontrol edildi"
     n_broken = sum(f.title == "Kırık bağlantı" for f in findings)
     if not findings:
+        if not checked and links:
+            return CheckResult("Bu sayfadaki bağlantılar başka sayfalarda zaten kontrol edildi.",
+                               [Finding(INFO, "Yeni bağlantı yok", f"{len(links)} bağlantı daha önce kontrol edildi")])
         if not checked:
             return CheckResult("Sayfada kontrol edilecek site içi bağlantı yok.",
                                [Finding(INFO, "Site içi bağlantı bulunamadı")])
@@ -285,7 +296,7 @@ def mobile(ctx: CheckContext) -> CheckResult:
         page = context.new_page()
         page.goto(ctx.url, wait_until="load", timeout=30_000)
         d = page.evaluate(OVERFLOW_SCRIPT)
-        shot = screenshot(page, ctx.report_dir, "mobile")
+        shot = screenshot(ctx, page, "mobile")
     finally:
         context.close()
 

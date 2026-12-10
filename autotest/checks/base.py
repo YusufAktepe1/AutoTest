@@ -42,6 +42,7 @@ class Finding:
     detail: str = ""  # kanıt: gerçek değer, adres, öğe
     why: str = ""  # neden önemli
     fix: str = ""  # nasıl düzeltilir
+    page: str = ""  # çok sayfalı taramada bulgunun bulunduğu sayfa (yol)
 
 
 @dataclass
@@ -97,7 +98,9 @@ class CheckContext:
     report_dir: str
     params: dict[str, str]
     request_delay: float = 0.15  # hedef siteye art arda istekler arasındaki bekleme (sn)
-    cache: dict = field(default_factory=dict)  # kontrollerin paylaştığı ölçümler (ör. SEO sayfa verisi)
+    cache: dict = field(default_factory=dict)  # bu sayfadaki kontrollerin paylaştığı ölçümler (ör. SEO sayfa verisi)
+    site: dict = field(default_factory=dict)  # çok sayfalı taramada tüm sayfaların paylaştığı durum
+    slug: str = ""  # ekran görüntüsü adlarının öneki (çok sayfalı taramada sayfa numarası)
 
 
 @dataclass
@@ -109,6 +112,7 @@ class CheckDef:
     func: Callable[[CheckContext], CheckResult]
     params: list[Param] = field(default_factory=list)
     needs_page: bool = True  # ana sayfa yüklenemezse atlanır
+    scope: str = "page"  # page: her sayfada çalışır; site: taramada yalnızca başlangıç sayfasında bir kez
 
     def to_dict(self) -> dict:
         return {
@@ -117,6 +121,7 @@ class CheckDef:
             "category": self.category,
             "description": self.description,
             "params": [p.__dict__ for p in self.params],
+            "scope": self.scope,
         }
 
 
@@ -124,11 +129,11 @@ REGISTRY: dict[str, CheckDef] = {}
 
 
 def check(id: str, title: str, category: str, description: str, params: list[Param] | None = None,
-          needs_page: bool = True):
+          needs_page: bool = True, scope: str = "page"):
     def deco(func: Callable[[CheckContext], CheckResult]):
         if id in REGISTRY:
             raise ValueError(f"Aynı kimlikle iki kontrol: {id}")
-        REGISTRY[id] = CheckDef(id, title, category, description, func, params or [], needs_page)
+        REGISTRY[id] = CheckDef(id, title, category, description, func, params or [], needs_page, scope)
         return func
 
     return deco

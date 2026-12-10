@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { groupBy } from "../format";
 import { navigate, usePolling } from "../hooks";
+import SchedulePanel from "../components/SchedulePanel";
 import type { Browser, CheckDef } from "../types";
 
 const LAST_URL_KEY = "autotest:lastUrl";
@@ -14,6 +15,7 @@ export default function SiteCheckPage() {
   const [allowed, setAllowed] = useState(false);
   const [browser, setBrowser] = useState<Browser>("chromium");
   const [headed, setHeaded] = useState(false);
+  const [maxPages, setMaxPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [activeRun, setActiveRun] = useState<string | null>(null);
@@ -55,7 +57,7 @@ export default function SiteCheckPage() {
     try {
       const ids = checks.filter((c) => selected.has(c.id)).map((c) => c.id);
       const sentParams = Object.fromEntries(Object.entries(params).filter(([id]) => selected.has(id)));
-      const run = await api.startSite({ url: url.trim(), checks: ids, params: sentParams, browser, headed });
+      const run = await api.startSite({ url: url.trim(), checks: ids, params: sentParams, browser, headed, max_pages: maxPages });
       localStorage.setItem(LAST_URL_KEY, url.trim());
       navigate(`/runs/${run.id}`);
     } catch (e) {
@@ -131,6 +133,22 @@ export default function SiteCheckPage() {
       <aside className="panel sticky">
         <h2>Ayarlar</h2>
         <label className="field">
+          Kapsam
+          <select value={maxPages} onChange={(e) => setMaxPages(Number(e.target.value))}>
+            <option value={1}>Yalnızca bu sayfa</option>
+            <option value={10}>Siteyi tara: en fazla 10 sayfa</option>
+            <option value={25}>Siteyi tara: en fazla 25 sayfa</option>
+            <option value={50}>Siteyi tara: en fazla 50 sayfa</option>
+          </select>
+        </label>
+        {maxPages > 1 && (
+          <p className="muted small hint">
+            Sayfalar bağlantılardan ve site haritasından bulunur. Yalnızca aynı alan adındaki sayfalara gidilir,
+            robots.txt'nin kapattığı sayfalar atlanır ve siteyi yormamak için sayfalar arasında beklenir.
+            Sayfa başına birkaç saniye sürer.
+          </p>
+        )}
+        <label className="field">
           Tarayıcı
           <select value={browser} onChange={(e) => setBrowser(e.target.value as Browser)}>
             <option value="chromium">Chromium</option>
@@ -159,9 +177,19 @@ export default function SiteCheckPage() {
           onClick={() => void start()}
           disabled={!checks || !!blocker || submitting || !!activeRun}
         >
-          {submitting ? "Başlatılıyor…" : `${selected.size} kontrolü çalıştır`}
+          {submitting ? "Başlatılıyor…" : maxPages > 1 ? `Siteyi tara (${selected.size} kontrol)` : `${selected.size} kontrolü çalıştır`}
         </button>
         {blocker && checks && <p className="muted small hint">{blocker}</p>}
+
+        <SchedulePanel
+          request={checks ? {
+            url: url.trim(), browser, headed: false, max_pages: maxPages,
+            checks: checks.filter((c) => selected.has(c.id)).map((c) => c.id),
+            params: Object.fromEntries(Object.entries(params).filter(([id]) => selected.has(id))),
+          } : null}
+          blocker={blocker}
+          activeRun={activeRun}
+        />
       </aside>
     </div>
   );

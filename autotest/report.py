@@ -147,6 +147,10 @@ li.error .i{background:var(--bad)}li.warning .i{background:var(--warn)}li.ok .i{
 details summary{cursor:pointer;color:var(--ok);font-weight:600;margin-top:8px}
 img.shot{max-width:280px;border:1px solid var(--line);border-radius:6px;margin-top:10px}
 .note{color:var(--skip);font-size:12px}
+.big{font-size:22px}ul.plain{display:block}ul.plain li{margin:6px 0}h3{font-size:15px;margin:14px 0 4px}
+.tally{align-items:flex-end}.shots{display:flex;gap:12px;flex-wrap:wrap}.shots figure{margin:0}
+.shots img.shot{max-width:200px}
+table.pages{width:100%;border-collapse:collapse;font-size:14px}table.pages th,table.pages td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 @media print{header{background:#fff;color:#000}header p{color:#333}.check,.panel{break-inside:avoid}}
 """
 
@@ -177,14 +181,21 @@ def group_findings(findings: list[dict]) -> list[dict]:
     groups: dict[tuple, dict] = {}
     for f in findings:
         key = (f["level"], f["title"], f.get("why", ""), f.get("fix", ""))
+        page, detail = f.get("page", ""), f.get("detail", "")
+        line = (f"{page}: {detail}" if detail else page) if page else detail
         if key in groups:
             g = groups[key]
             g["count"] += 1
-            if f.get("detail"):
-                g["detail"] = (g["detail"] + "\n" + f["detail"]) if g["detail"] else f["detail"]
+            if line:
+                g["lines"].append(line)
         else:
-            groups[key] = {**f, "count": 1}
-    return list(groups.values())
+            groups[key] = {**f, "count": 1, "lines": [line] if line else []}
+    out = []
+    for g in groups.values():
+        lines = g.pop("lines")
+        more = f"\n… ve {len(lines) - 15} tane daha" if len(lines) > 15 else ""
+        out.append({**g, "detail": "\n".join(lines[:15]) + more})
+    return out
 
 
 def _finding(f: dict) -> str:
@@ -197,6 +208,49 @@ def _finding(f: dict) -> str:
     if f.get("fix"):
         parts.append(f"<p class='x'><b>Nasıl düzeltilir?</b> {escape(f['fix'])}</p>")
     return f"<li class='f {f['level']}'><span class='i'>{LEVEL_ICON.get(f['level'], 'i')}</span><div>{''.join(parts)}</div></li>"
+
+
+def _comparison_html(c: dict | None) -> str:
+    if not c:
+        return ""
+
+    def items(problems: list[dict], total: int, mark: str, cls: str) -> str:
+        lis = "".join(
+            f"<li><b class='{cls}'>{mark}</b> <b>{escape(p['title'])}</b> <span class='note'>— {escape(p['check'])}"
+            f"{' · ' + escape(p['page']) if p.get('page') else ''}</span>"
+            f"{'<div class=d>' + escape(p['detail']) + '</div>' if p.get('detail') else ''}</li>" for p in problems)
+        more = f"<li class='note'>… ve {total - len(problems)} tane daha</li>" if total > len(problems) else ""
+        return f"<ul class='plain'>{lis}{more}</ul>"
+
+    before, after = c.get("score_before"), c.get("score_after")
+    score = ""
+    if before is not None and after is not None:
+        d = after - before
+        trend = f"<span class='good'>▲ {d} puan arttı</span>" if d > 0 else (
+            f"<span class='poor'>▼ {-d} puan düştü</span>" if d < 0 else "<span class='note'>değişmedi</span>")
+        score = f"<div><div class='note'>Puan</div><b class='big'>{before} → {after}</b> {trend}</div>"
+    when = escape(str(c.get("previous_started_at", "")).replace("T", " "))
+    parts = [f"<section class='panel'><h2>Önceki kontrolle karşılaştırma</h2><p class='note'>Önceki kontrol: {when}</p>",
+             f"<div class='tally'>{score}<div class='good'><b class='big'>{c['fixed_count']}</b> sorun düzeldi</div>"
+             f"<div class='poor'><b class='big'>{c['new_count']}</b> yeni sorun</div></div>"]
+    if c["new_count"]:
+        parts.append(f"<h3>Yeni çıkan sorunlar</h3>{items(c['new'], c['new_count'], '✗', 'poor')}")
+    if c["fixed_count"]:
+        parts.append(f"<h3>Düzelen sorunlar</h3>{items(c['fixed'], c['fixed_count'], '✓', 'good')}")
+    if not c["new_count"] and not c["fixed_count"]:
+        still = c.get("still_count", 0)
+        parts.append(f"<p>Sorunlarda değişiklik yok: {still} sorun hâlâ duruyor.</p>" if still
+                     else "<p>İki kontrolde de sorun bulunmadı.</p>")
+    v = c.get("visual")
+    if v:
+        state = (f"<span class='fair'>sayfanın %{v['changed_pct']} kadarı değişti</span>" if v["significant"]
+                 else f"<span class='good'>belirgin bir değişiklik yok (%{v['changed_pct']})</span>")
+        imgs = "".join(f"<figure><a href='{escape(p)}' target='_blank'><img class='shot' src='{escape(p)}' alt='{label}'></a>"
+                       f"<figcaption class='note'>{label}</figcaption></figure>"
+                       for label, p in (("Önceki", v["before"]), ("Şimdi", v["after"]), ("Fark", v["diff"])))
+        parts.append(f"<h3>Görünüm: {state}</h3><div class='shots'>{imgs}</div>")
+    parts.append("</section>")
+    return "".join(parts)
 
 
 def render_site_html(results: list[dict], meta: dict) -> str:
@@ -220,6 +274,19 @@ def render_site_html(results: list[dict], meta: dict) -> str:
         f"<div class='cat'><span>{escape(c)}</span><b class='{_tone(s) if s is not None else ''}'>"
         f"{s if s is not None else '—'}</b></div>" for c, rs in cats.items() for s in [_avg(rs)]
     )
+    comp_html = _comparison_html(meta.get("comparison"))
+    pages = next((r["extra"]["pages"] for r in results if r["extra"].get("pages")), None)
+    pages_html = ""
+    if pages:
+        rows = "".join(
+            f"<tr><td><a href='{escape(p['url'])}'>{escape(p['path'])}</a>"
+            f"{'<div class=note>' + escape(p['error'] or 'HTTP ' + str(p['status'])) + '</div>' if p['error'] or p['status'] >= 400 else ''}</td>"
+            f"<td class='{_tone(p['score']) if p['score'] is not None else ''}'><b>{p['score'] if p['score'] is not None else '—'}</b></td>"
+            f"<td>{p['errors']}</td><td>{p['warnings']}</td></tr>"
+            for p in sorted(pages, key=lambda p: p["score"] if p["score"] is not None else -1))
+        pages_html = (f"<section class='panel'><h2>Taranan sayfalar ({len(pages)})</h2><table class='pages'>"
+                      f"<thead><tr><th>Sayfa</th><th>Puan</th><th>Sorun</th><th>Öneri</th></tr></thead>"
+                      f"<tbody>{rows}</tbody></table></section>")
     priority = ""
     if errors:
         items = "".join(f"<li><a href='#{escape(r['extra']['check_id'])}'>{escape(f['title'])}"
@@ -254,7 +321,7 @@ def render_site_html(results: list[dict], meta: dict) -> str:
 <p>{escape(meta['target'])} · {escape(meta['started_at'].replace('T', ' '))} · Tarayıcı: {escape(meta['browser'])} · {meta['duration']} sn</p></header>
 <main><section class="panel">{top}<div class="cats">{cat_html}</div>
 <p class="note">Her kontrol 100 puanla başlar; her sorun 30, her öneri 10 puan düşürür. Genel puan, kontrollerin ortalamasıdır.</p>
-</section>{priority}{''.join(cards)}</main></body></html>"""
+</section>{comp_html}{pages_html}{priority}{''.join(cards)}</main></body></html>"""
 
 
 def write_reports(report_dir: Path, results: list[dict], meta: dict) -> Path:
