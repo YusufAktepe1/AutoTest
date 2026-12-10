@@ -16,6 +16,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -44,6 +45,9 @@ class RunMeta:
     max_pages: int = 1  # site kontrolünde taranacak en fazla sayfa
     scenario_id: str = ""  # kodsuz senaryo çalıştırmasında senaryonun kimliği
     scenario_name: str = ""
+    # Oluşturulma anı (saniyenin altına kadar). Kimlik saniye hassasiyetinde ve sonu rastgele olduğu için
+    # aynı saniyede başlayan çalıştırmalar yalnızca kimlikle doğru sıralanamaz.
+    created: float = 0.0
 
 
 class AlreadyRunning(Exception):
@@ -105,7 +109,11 @@ class RunManager:
                 metas.append(asdict(self._read_meta(p.parent.name)))
             except (KeyError, ValueError, TypeError):
                 continue
-        return sorted(metas, key=lambda m: m["id"], reverse=True)
+        return sorted(metas, key=self._order, reverse=True)
+
+    @staticmethod
+    def _order(m: dict) -> tuple:
+        return m["id"][:15], m.get("created") or 0.0, m["id"]
 
     def get(self, run_id: str) -> dict:
         meta = self._read_meta(run_id)
@@ -141,9 +149,12 @@ class RunManager:
         return pdf
 
     def previous_site_run(self, url: str, before_id: str) -> str | None:
-        """Aynı adrese yapılmış, tamamlanmış en son site kontrolünün kimliği."""
-        for m in self.list():
-            if (m["id"] < before_id and m.get("kind") == "site" and m.get("target_url") == url
+        """Aynı adrese yapılmış, `before_id`'den önce tamamlanmış en son site kontrolünün kimliği."""
+        runs = self.list()  # en yeni önce
+        ids = [m["id"] for m in runs]
+        older = runs[ids.index(before_id) + 1:] if before_id in ids else [m for m in runs if m["id"] < before_id]
+        for m in older:
+            if (m.get("kind") == "site" and m.get("target_url") == url
                     and m["status"] in ("passed", "failed") and (self.runs_dir / m["id"] / "results.json").exists()):
                 return m["id"]
         return None
@@ -161,7 +172,7 @@ class RunManager:
             run_dir = self._dir(run_id)
             run_dir.mkdir(parents=True)
             meta = RunMeta(id=run_id, status="running", started_at=datetime.now().isoformat(timespec="seconds"),
-                           **fields)
+                           created=time.time(), **fields)
             self._write_meta(meta)
             self._active = run_id
         return meta, run_dir
