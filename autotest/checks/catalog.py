@@ -183,7 +183,9 @@ A11Y_SCRIPT = """
 () => {""" + TAG_JS + """
   const out = {lang: document.documentElement.getAttribute('lang') || '', imgNoAlt: [], unlabeled: [],
                unnamed: [], skips: [], images: document.images.length};
-  const name = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '').trim();
+  // innerText, kapalı <details> (ör. SSS) içindeki yazıyı boş verir; ekran okuyucu yine de okur → textContent
+  const name = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText.trim() ||
+                      el.textContent || '').trim();
   const desc = el => {
     let s = el.tagName.toLowerCase();
     if (el.id) s += '#' + el.id;
@@ -207,7 +209,7 @@ A11Y_SCRIPT = """
   let prev = 0;
   document.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => {
     const lvl = +h.tagName[1];
-    if (prev && lvl > prev + 1) out.skips.push([`h${prev} → h${lvl} ("${h.innerText.trim().slice(0, 40)}")`, tag(h)]);
+    if (prev && lvl > prev + 1) out.skips.push([`h${prev} → h${lvl} ("${(h.innerText.trim() || h.textContent.trim()).slice(0, 40)}")`, tag(h)]);
     prev = lvl;
   });
   return out;

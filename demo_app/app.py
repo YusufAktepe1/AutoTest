@@ -262,7 +262,11 @@ def contact_form(values: dict[str, str], errors: dict[str, str]) -> str:
       {field("email", "E-posta", type_="email")}
       {field("message", "Mesaj", tag="textarea")}
       <button type="submit">Gönder</button>
-    </form>"""
+    </form>
+    <details>
+      <summary>Ne kadar sürede yanıt veriyorsunuz?</summary>
+      <p>Genellikle iki iş günü içinde. Bizi daha yakından tanımak için <a href="/hakkinda">hakkımızda sayfasına</a> bakın.</p>
+    </details>"""
 
 
 @app.get("/contact", response_class=HTMLResponse)

@@ -38,6 +38,7 @@ DRAW_SCRIPT = """
       for (const el of els) {
         if (count >= maxPer || total >= maxAll) break;
         if (el === document.documentElement || el === document.body) continue;  // tüm sayfa: çerçeve anlamsız
+        if (el.checkVisibility && !el.checkVisibility()) continue;  // ör. kapalı <details> içinde: ekranda yok
         const r = el.getBoundingClientRect();
         if (r.width < 1 && r.height < 1) continue;
         const style = getComputedStyle(el);

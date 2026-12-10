@@ -47,10 +47,11 @@ PAGE_DATA_SCRIPT = r"""
     favicon: qa('link[rel~="icon" i], link[rel="apple-touch-icon" i]').map(l => l.href)[0] || '',
     jsonld: qa('script[type="application/ld+json"]').map(s => s.textContent),
     microdata: qa('[itemscope][itemtype]').map(e => e.getAttribute('itemtype')).slice(0, 10),
-    headings: qa('h1,h2,h3,h4,h5,h6').map(h => ({level: +h.tagName[1], text: h.innerText.trim()})),
+    headings: qa('h1,h2,h3,h4,h5,h6').map(h => ({level: +h.tagName[1], text: h.innerText.trim() || h.textContent.trim()})),
     text,
     links: qa('a[href]').map(a => ({href: a.href, raw: a.getAttribute('href'), rel: (a.rel || '').toLowerCase(),
-             text: (a.innerText || a.getAttribute('aria-label') || a.title ||
+             // kapalı <details> içindeki bağlantılarda innerText boş gelir; textContent gerçek metni verir
+             text: (a.innerText.trim() || a.textContent.trim() || a.getAttribute('aria-label') || a.title ||
                     [...a.querySelectorAll('img[alt]')].map(i => i.alt).join(' ')).trim()})),
     images: qa('img').map(img => {
       const r = img.getBoundingClientRect();
