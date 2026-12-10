@@ -2,7 +2,7 @@
 
 Örnekler:
     python -m autotest.checks --url https://example.com
-    python -m autotest.checks --url https://example.com --checks page_load,seo,mobile
+    python -m autotest.checks --url https://example.com --checks page_load,seo_meta,mobile
     python -m autotest.checks --url https://example.com --checks text_present --text "Hakkımızda"
     python -m autotest.checks --list
 """

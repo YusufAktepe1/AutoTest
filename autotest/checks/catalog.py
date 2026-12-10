@@ -1,5 +1,8 @@
-"""Hazır kontroller. Hepsi yalnızca Playwright ve tarayıcının kendi API'leriyle çalışır;
-ücretli ya da dış bir hizmete bağımlı değildir."""
+"""Genel kontroller. Hepsi yalnızca Playwright ve tarayıcının kendi API'leriyle çalışır;
+ücretli ya da dış bir hizmete bağımlı değildir.
+
+Her bulgu sade Türkçeyle yazılır: ne bulundu, neden önemli, nasıl düzeltilir.
+"""
 from __future__ import annotations
 
 import time
@@ -7,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urljoin, urlparse
 
 from autotest.checks.base import (
-    FAILED, PASSED, SKIPPED, WARNING, CheckContext, CheckResult, Param, check,
+    ERR, INFO, OK, WARN, CheckContext, CheckResult, Finding, Param, check, skipped,
 )
 
 SLOW_LOAD_SECONDS = 3.0
@@ -15,55 +18,96 @@ VERY_SLOW_LOAD_SECONDS = 10.0
 MAX_LINKS = 40
 
 
-def _worst(*outcomes: str) -> str:
-    order = [PASSED, SKIPPED, WARNING, FAILED]
-    return max(outcomes, key=order.index) if outcomes else PASSED
-
-
-def _screenshot(page, report_dir: str, name: str, full_page: bool = True) -> str:
+def screenshot(page, report_dir: str, name: str, full_page: bool = True) -> str:
     rel = Path("screenshots") / f"{name}.png"
     (Path(report_dir) / rel.parent).mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(Path(report_dir) / rel), full_page=full_page)
     return rel.as_posix()
 
 
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}"
+
+
 # ----------------------------------------------------------------------------- yükleme
 @check("page_load", "Sayfa açılıyor mu", "Genel",
-       "Sayfanın hatasız yüklendiğini, HTTP durum kodunu ve yüklenme süresini kontrol eder.",
+       "Sayfanın hatasız açıldığını, sunucunun verdiği yanıtı ve açılış süresini kontrol eder.",
        needs_page=False)
 def page_load(ctx: CheckContext) -> CheckResult:
     if ctx.load_error:
-        return CheckResult(FAILED, "Sayfa açılamadı.", [ctx.load_error])
-    status = ctx.response.status if ctx.response else None
+        return CheckResult("Sayfa açılamadı.", [Finding(
+            ERR, "Sayfa açılamadı", ctx.load_error,
+            why="Ziyaretçiler ve arama motorları bu sayfaya hiç ulaşamıyor.",
+            fix="Adresin doğru yazıldığından ve sitenin çalıştığından emin olun. Sorun sürüyorsa "
+                "barındırma (hosting) firmanızla görüşün.",
+        )])
+    status = ctx.response.status if ctx.response else 0
     secs = ctx.load_seconds or 0
-    details = [f"HTTP durum kodu: {status}", f"Yüklenme süresi: {secs:.2f} sn", f"Son adres: {ctx.page.url}"]
-    shot = _screenshot(ctx.page, ctx.report_dir, "page_load")
-    if status is not None and status >= 400:
-        return CheckResult(FAILED, f"Sunucu {status} hata kodu döndürdü.", details, shot)
+    shot = screenshot(ctx.page, ctx.report_dir, "page_load")
+    findings: list[Finding] = []
+    if status >= 400:
+        findings.append(Finding(
+            ERR, f"Sunucu hata döndürdü (HTTP {status})", ctx.page.url,
+            why="Sayfa açılmıyor ya da hata sayfası gösteriliyor; ziyaretçiler içeriği göremez.",
+            fix="404 ise adres yanlış ya da sayfa silinmiş olabilir; doğru adrese yönlendirme ekleyin. "
+                "500'lü kodlar sunucu tarafında bir hata olduğunu gösterir.",
+        ))
+    else:
+        findings.append(Finding(OK, "Sayfa hatasız açıldı", f"HTTP {status}"))
+
+    speed_detail = f"{secs:.1f} saniye"
     if secs > VERY_SLOW_LOAD_SECONDS:
-        return CheckResult(FAILED, f"Sayfa çok yavaş yüklendi ({secs:.1f} sn).", details, shot)
-    if secs > SLOW_LOAD_SECONDS:
-        return CheckResult(WARNING, f"Sayfa yavaş yüklendi ({secs:.1f} sn).", details, shot)
-    return CheckResult(PASSED, f"Sayfa {secs:.2f} sn'de yüklendi (HTTP {status}).", details, shot)
+        findings.append(Finding(
+            ERR, "Sayfa çok yavaş açılıyor", speed_detail,
+            why="Ziyaretçilerin çoğu birkaç saniye içinde açılmayan sayfayı terk eder. Google da yavaş sayfaları "
+                "daha alt sıralarda gösterebilir.",
+            fix="Büyük görselleri küçültün, gereksiz eklenti ve betikleri kaldırın, bir önbellek (cache) kullanın.",
+        ))
+    elif secs > SLOW_LOAD_SECONDS:
+        findings.append(Finding(
+            WARN, "Sayfa yavaş açılıyor", speed_detail,
+            why="3 saniyeden uzun açılış, ziyaretçi kaybına yol açar.",
+            fix="Görselleri sıkıştırın ve gereksiz betikleri azaltın. Ayrıntı için \"Hız ve sayfa ağırlığı\" "
+                "kontrolüne bakın.",
+        ))
+    else:
+        findings.append(Finding(OK, "Sayfa hızlı açıldı", speed_detail))
+
+    if ctx.page.url.rstrip("/") != ctx.url.rstrip("/"):
+        findings.append(Finding(INFO, "Sayfa başka bir adrese yönlendirildi", f"{ctx.url} → {ctx.page.url}"))
+
+    if status >= 400:
+        summary = f"Sunucu {status} hata kodu döndürdü."
+    else:
+        summary = f"Sayfa {secs:.1f} saniyede açıldı."
+    return CheckResult(summary, findings, shot)
 
 
 # ----------------------------------------------------------------------------- konsol
 @check("console_errors", "Konsol hataları", "Genel",
-       "Sayfa yüklenirken tarayıcı konsoluna düşen JavaScript hatalarını ve yakalanmamış istisnaları listeler.")
+       "Sayfada çalışan JavaScript kodlarının hata verip vermediğini kontrol eder.")
 def console_errors(ctx: CheckContext) -> CheckResult:
     ctx.page.wait_for_timeout(500)  # yüklemeden hemen sonra çalışan betiklere kısa süre tanı
     # Yüklenemeyen kaynak mesajları "Kırık bağlantılar" kontrolünde raporlanır; burada tekrar sayılmaz.
     console = [e for e in ctx.console_errors if not e.startswith("Failed to load resource")]
-    errors = [f"Yakalanmamış hata: {e}" for e in ctx.page_errors] + [f"Konsol: {e}" for e in console]
-    if errors:
-        return CheckResult(FAILED, f"{len(errors)} konsol hatası bulundu.", errors)
-    return CheckResult(PASSED, "Konsolda hata yok.")
+    errors = ctx.page_errors + console
+    if not errors:
+        return CheckResult("Sayfada JavaScript hatası yok.",
+                           [Finding(OK, "JavaScript hatası bulunmadı")])
+    findings = [Finding(
+        ERR, "JavaScript hatası", e,
+        why="Hatalı kod, menü, form, sepet gibi düğmelerin çalışmamasına yol açabilir. Ziyaretçi "
+            "bunu genellikle \"site bozuk\" diye algılar.",
+        fix="Hatayı sitenizin geliştiricisine iletin. Tarayıcıda F12 → Console sekmesinde aynı mesajı "
+            "görebilirsiniz.",
+    ) for e in errors]
+    return CheckResult(f"{len(errors)} JavaScript hatası bulundu.", findings)
 
 
 # ----------------------------------------------------------------------------- bağlantılar
 @check("broken_links", "Kırık bağlantılar", "Genel",
-       f"Sayfadaki aynı sitedeki bağlantıları (en fazla {MAX_LINKS}) tek tek açar; "
-       "ayrıca yüklenemeyen görsel, betik ve stil dosyalarını raporlar. Siteyi yormamak için istekler arasında beklenir.")
+       f"Sayfadaki site içi bağlantıları (en fazla {MAX_LINKS}) tek tek açar ve yüklenemeyen görsel, "
+       "betik ve stil dosyalarını bulur. Siteyi yormamak için istekler arasında beklenir.")
 def broken_links(ctx: CheckContext) -> CheckResult:
     base = urlparse(ctx.page.url)
     hrefs: list[str] = ctx.page.eval_on_selector_all("a[href]", "els => els.map(e => e.getAttribute('href'))")
@@ -77,123 +121,127 @@ def broken_links(ctx: CheckContext) -> CheckResult:
             links.append(absolute)
 
     checked = links[:MAX_LINKS]
-    broken: list[str] = []
+    findings: list[Finding] = []
     for link in checked:
+        problem = None
         try:
             resp = ctx.page.request.head(link, timeout=10_000, max_redirects=5)
             if resp.status in (405, 501):  # HEAD desteklenmiyorsa GET ile dene
                 resp = ctx.page.request.get(link, timeout=10_000, max_redirects=5)
             if resp.status >= 400:
-                broken.append(f"{link} → HTTP {resp.status}")
+                problem = f"HTTP {resp.status}"
         except Exception as exc:  # zaman aşımı, bağlantı hatası
-            broken.append(f"{link} → {str(exc).splitlines()[0]}")
+            problem = str(exc).splitlines()[0]
+        if problem:
+            findings.append(Finding(
+                ERR, "Kırık bağlantı", f"{link} → {problem}",
+                why="Ziyaretçi tıkladığında hata sayfasıyla karşılaşır. Arama motorları da kırık bağlantıları "
+                    "sitenin bakımsız olduğu yönünde bir işaret sayar.",
+                fix="Bağlantıyı doğru adrese güncelleyin ya da kaldırın. Sayfa taşındıysa eski adresten yenisine "
+                    "kalıcı (301) yönlendirme ekleyin.",
+            ))
         time.sleep(ctx.request_delay)
 
-    details = broken + [f"Yüklenemeyen kaynak: {r}" for r in ctx.failed_resources]
+    for res in ctx.failed_resources:
+        findings.append(Finding(
+            ERR, "Yüklenemeyen dosya (görsel, stil ya da betik)", res,
+            why="Sayfada eksik görsel, bozuk görünüm ya da çalışmayan özellik olarak ortaya çıkar.",
+            fix="Dosyanın sunucuda olduğundan ve adresinin doğru yazıldığından emin olun.",
+        ))
+
     note = f" (ilk {MAX_LINKS} tanesi)" if len(links) > MAX_LINKS else ""
-    summary_ok = f"{len(checked)} bağlantı kontrol edildi{note}, hepsi çalışıyor."
-    if not details:
-        return CheckResult(PASSED, summary_ok if checked else "Sayfada kontrol edilecek site içi bağlantı yok.")
+    n_broken = sum(f.title == "Kırık bağlantı" for f in findings)
+    if not findings:
+        if not checked:
+            return CheckResult("Sayfada kontrol edilecek site içi bağlantı yok.",
+                               [Finding(INFO, "Site içi bağlantı bulunamadı")])
+        return CheckResult(f"{len(checked)} bağlantı{note} kontrol edildi, hepsi çalışıyor.",
+                           [Finding(OK, "Tüm bağlantılar çalışıyor", f"{len(checked)} bağlantı{note}")])
     parts = []
-    if broken:
-        parts.append(f"{len(broken)} kırık bağlantı")
+    if n_broken:
+        parts.append(f"{n_broken} kırık bağlantı")
     if ctx.failed_resources:
-        parts.append(f"{len(ctx.failed_resources)} yüklenemeyen kaynak")
-    return CheckResult(FAILED, f"{' ve '.join(parts)} bulundu ({len(checked)} bağlantı kontrol edildi{note}).", details)
+        parts.append(f"{len(ctx.failed_resources)} yüklenemeyen dosya")
+    findings.append(Finding(INFO, "Kontrol edilen bağlantı sayısı", f"{len(checked)}{note}"))
+    return CheckResult(f"{' ve '.join(parts)} bulundu.", findings)
 
 
 # ----------------------------------------------------------------------------- erişilebilirlik
 A11Y_SCRIPT = """
 () => {
-  const out = [];
+  const out = {lang: document.documentElement.getAttribute('lang') || '', imgNoAlt: [], unlabeled: [],
+               unnamed: [], skips: [], images: document.images.length};
   const name = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '').trim();
   const desc = el => {
     let s = el.tagName.toLowerCase();
     if (el.id) s += '#' + el.id;
     else if (el.getAttribute('name')) s += `[name="${el.getAttribute('name')}"]`;
+    else if (el.getAttribute('href')) s += `[href="${el.getAttribute('href')}"]`;
     return s;
   };
-  if (!document.documentElement.getAttribute('lang'))
-    out.push({level: 'failed', msg: '<html> etiketinde dil (lang) belirtilmemiş.'});
   document.querySelectorAll('img').forEach(img => {
-    if (!img.hasAttribute('alt')) out.push({level: 'failed', msg: `Alt metni olmayan görsel: ${img.currentSrc || img.src}`});
+    if (!img.hasAttribute('alt')) out.imgNoAlt.push(img.currentSrc || img.src);
   });
   document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]), select, textarea')
     .forEach(el => {
       const labelled = (el.labels && el.labels.length) || el.getAttribute('aria-label') ||
                        el.getAttribute('aria-labelledby') || el.getAttribute('title');
-      if (!labelled) out.push({level: 'failed', msg: `Etiketi (label) olmayan form alanı: ${desc(el)}`});
+      if (!labelled) out.unlabeled.push(desc(el));
     });
   document.querySelectorAll('button, a[href], [role=button]').forEach(el => {
     const hasImgAlt = [...el.querySelectorAll('img[alt]')].some(i => i.alt.trim());
-    if (!name(el) && !hasImgAlt) out.push({level: 'failed', msg: `Erişilebilir adı olmayan ${el.tagName === 'A' ? 'bağlantı' : 'düğme'}: ${desc(el)}`});
+    if (!name(el) && !hasImgAlt) out.unnamed.push((el.tagName === 'A' ? 'Bağlantı: ' : 'Düğme: ') + desc(el));
   });
   let prev = 0;
   document.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => {
     const lvl = +h.tagName[1];
-    if (prev && lvl > prev + 1) out.push({level: 'warning', msg: `Başlık seviyesi atlanmış: h${prev} → h${lvl} ("${h.innerText.trim().slice(0, 40)}")`});
+    if (prev && lvl > prev + 1) out.skips.push(`h${prev} → h${lvl} ("${h.innerText.trim().slice(0, 40)}")`);
     prev = lvl;
   });
   return out;
 }
 """
 
+SCREEN_READER_WHY = ("Görme engelli ziyaretçiler sayfayı ekran okuyucu programlarla dinler; bu program "
+                     "adı olmayan öğeleri okuyamaz. Erişilebilirlik birçok ülkede yasal bir gerekliliktir ve "
+                     "arama motorları da bu bilgilerden yararlanır.")
+
 
 @check("accessibility", "Temel erişilebilirlik", "Erişilebilirlik",
-       "Dil bilgisi, görsellerin alt metni, form alanlarının etiketi, düğme/bağlantı adları ve başlık sırasını kontrol eder.")
+       "Engelli ziyaretçilerin siteyi kullanabilmesi için gereken temel noktaları kontrol eder: sayfa dili, "
+       "görsel açıklamaları, form etiketleri, düğme adları ve başlık sırası.")
 def accessibility(ctx: CheckContext) -> CheckResult:
-    issues = ctx.page.evaluate(A11Y_SCRIPT)
-    if not issues:
-        return CheckResult(PASSED, "Temel erişilebilirlik sorunları bulunmadı.")
-    outcome = _worst(*(i["level"] for i in issues))
-    n_fail = sum(i["level"] == FAILED for i in issues)
-    n_warn = len(issues) - n_fail
-    parts = [p for p in (f"{n_fail} sorun" if n_fail else "", f"{n_warn} uyarı" if n_warn else "") if p]
-    return CheckResult(outcome, f"{' ve '.join(parts)} bulundu.", [i["msg"] for i in issues])
-
-
-# ----------------------------------------------------------------------------- SEO
-SEO_SCRIPT = """
-() => ({
-  title: document.title.trim(),
-  description: (document.querySelector('meta[name="description"]')?.content || '').trim(),
-  h1: [...document.querySelectorAll('h1')].map(h => h.innerText.trim()),
-  viewport: !!document.querySelector('meta[name="viewport"]'),
-  robots: (document.querySelector('meta[name="robots"]')?.content || '').toLowerCase(),
-  canonical: document.querySelector('link[rel="canonical"]')?.href || '',
-})
-"""
-
-
-@check("seo", "SEO temelleri", "SEO",
-       "Sayfa başlığı, açıklama etiketi, H1 başlığı, viewport ve arama motorlarına kapalılık (noindex) durumunu kontrol eder.")
-def seo(ctx: CheckContext) -> CheckResult:
-    d = ctx.page.evaluate(SEO_SCRIPT)
-    found: list[tuple[str, str]] = []
-    if not d["title"]:
-        found.append((FAILED, "Sayfa başlığı (<title>) yok."))
-    elif not 10 <= len(d["title"]) <= 70:
-        found.append((WARNING, f"Başlık uzunluğu {len(d['title'])} karakter; 10–70 arası önerilir: \"{d['title']}\""))
-    if not d["description"]:
-        found.append((WARNING, "Açıklama etiketi (meta description) yok."))
-    elif not 50 <= len(d["description"]) <= 160:
-        found.append((WARNING, f"Açıklama {len(d['description'])} karakter; 50–160 arası önerilir."))
-    if not d["h1"]:
-        found.append((WARNING, "Sayfada H1 başlığı yok."))
-    elif len(d["h1"]) > 1:
-        found.append((WARNING, f"{len(d['h1'])} adet H1 var; genellikle tek H1 önerilir."))
-    if not d["viewport"]:
-        found.append((WARNING, "Viewport etiketi yok; mobilde yanlış ölçeklenebilir."))
-    if "noindex" in d["robots"]:
-        found.append((WARNING, "Sayfa arama motorlarına kapalı (robots: noindex)."))
-
-    info = [f"Başlık: {d['title'] or '—'}"]
-    if d["canonical"]:
-        info.append(f"Canonical: {d['canonical']}")
-    if not found:
-        return CheckResult(PASSED, "SEO temelleri yerinde.", info)
-    outcome = _worst(*(o for o, _ in found))
-    return CheckResult(outcome, f"{len(found)} SEO bulgusu.", [m for _, m in found] + info)
+    d = ctx.page.evaluate(A11Y_SCRIPT)
+    f: list[Finding] = []
+    if d["lang"]:
+        f.append(Finding(OK, "Sayfa dili belirtilmiş", f"lang=\"{d['lang']}\""))
+    else:
+        f.append(Finding(ERR, "Sayfa dili belirtilmemiş", "<html> etiketinde lang yok",
+                         why="Ekran okuyucular metni hangi dilde okuyacağını bilemez; Türkçe metin İngilizce "
+                             "telaffuzla okunabilir.",
+                         fix="Sayfanın en başındaki <html> etiketine dil ekleyin: <html lang=\"tr\">"))
+    for src in d["imgNoAlt"]:
+        f.append(Finding(ERR, "Açıklaması (alt metni) olmayan görsel", src, why=SCREEN_READER_WHY,
+                         fix="Görsele ne gösterdiğini anlatan bir alt metni ekleyin: <img src=\"…\" alt=\"Kırmızı "
+                             "spor ayakkabı\">. Süs amaçlı görsellerde boş bırakın: alt=\"\"."))
+    if d["images"] and not d["imgNoAlt"]:
+        f.append(Finding(OK, "Tüm görsellerin açıklaması var", plural(d["images"], "görsel")))
+    for el in d["unlabeled"]:
+        f.append(Finding(ERR, "Etiketi olmayan form alanı", el, why=SCREEN_READER_WHY,
+                         fix="Alanın üstüne ne girileceğini söyleyen bir etiket ekleyin: "
+                             "<label for=\"eposta\">E-posta</label> <input id=\"eposta\">"))
+    for el in d["unnamed"]:
+        f.append(Finding(ERR, "Adı olmayan düğme ya da bağlantı", el, why=SCREEN_READER_WHY,
+                         fix="Düğmenin içine metin yazın; yalnızca simge varsa aria-label ekleyin: "
+                             "<button aria-label=\"Menüyü aç\">☰</button>"))
+    for s in d["skips"]:
+        f.append(Finding(WARN, "Başlık seviyesi atlanmış", s,
+                         why="Ekran okuyucu kullananlar sayfada başlıklar arasında gezinir; atlanan seviye, "
+                             "eksik bir bölüm varmış gibi algılanır.",
+                         fix="Başlıkları sırayla kullanın: H1'in altında H2, onun altında H3."))
+    problems = [x for x in f if x.level in (ERR, WARN)]
+    summary = "Temel erişilebilirlik sorunu yok." if not problems else f"{len(problems)} erişilebilirlik sorunu bulundu."
+    return CheckResult(summary, f)
 
 
 # ----------------------------------------------------------------------------- mobil
@@ -208,18 +256,26 @@ OVERFLOW_SCRIPT = """
         let s = el.tagName.toLowerCase();
         if (el.id) s += '#' + el.id;
         else if (typeof el.className === 'string' && el.className.trim()) s += '.' + el.className.trim().split(/\\s+/)[0];
-        offenders.push(`${s} (sağ kenar ${Math.round(r.right)}px)`);
+        offenders.push(`${s} (${Math.round(r.right)}px genişliğe uzanıyor)`);
       }
     });
   }
-  return {width: w, scrollWidth: document.documentElement.scrollWidth, offenders,
+  // Metin içindeki bağlantılar (paragraf, liste) küçük olabilir; WCAG 2.2 bunları hariç tutar.
+  const small = [...document.querySelectorAll('a, button')].filter(el => {
+    if (el.tagName === 'A' && el.closest('p, li, td, dd, blockquote')) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24);
+  }).length;
+  const fontSize = parseFloat(getComputedStyle(document.body).fontSize);
+  return {width: w, scrollWidth: document.documentElement.scrollWidth, offenders, small, fontSize,
           viewport: !!document.querySelector('meta[name="viewport"]')};
 }
 """
 
 
 @check("mobile", "Mobil görünüm", "Görünüm",
-       "Sayfayı telefon ekranı boyutunda (390×844) açar, yatay taşma olup olmadığını kontrol eder ve ekran görüntüsü alır.")
+       "Sayfayı telefon ekranı boyutunda (390×844) açar; yana taşma, yazı boyutu ve dokunulacak "
+       "öğelerin büyüklüğünü kontrol eder ve ekran görüntüsü alır.")
 def mobile(ctx: CheckContext) -> CheckResult:
     context = ctx.browser.new_context(
         viewport={"width": 390, "height": 844}, is_mobile=ctx.browser.browser_type.name != "firefox",
@@ -229,46 +285,93 @@ def mobile(ctx: CheckContext) -> CheckResult:
         page = context.new_page()
         page.goto(ctx.url, wait_until="load", timeout=30_000)
         d = page.evaluate(OVERFLOW_SCRIPT)
-        shot = _screenshot(page, ctx.report_dir, "mobile")
+        shot = screenshot(page, ctx.report_dir, "mobile")
     finally:
         context.close()
-    details = [f"Ekran genişliği: {d['width']}px, sayfa genişliği: {d['scrollWidth']}px"]
+
+    f: list[Finding] = []
     if not d["viewport"]:
-        details.append("Viewport etiketi olmadığı için telefon sayfayı masaüstü gibi geniş çiziyor ve küçültüyor.")
+        f.append(Finding(ERR, "Mobil uyum etiketi (viewport) yok",
+                         f"Telefon sayfayı {d['width']}px genişliğinde masaüstü gibi çizip küçültüyor",
+                         why="Telefonda yazılar çok küçük görünür, ziyaretçi yakınlaştırmak zorunda kalır. "
+                             "Google siteleri mobil sürümüne göre değerlendirir.",
+                         fix="<head> içine şunu ekleyin: <meta name=\"viewport\" content=\"width=device-width, "
+                             "initial-scale=1\">"))
     if d["scrollWidth"] > d["width"] + 1:
-        return CheckResult(FAILED, "Sayfa telefonda yana taşıyor (yatay kaydırma çıkıyor).",
-                           details + [f"Taşan öğe: {o}" for o in d["offenders"]], shot)
-    if not d["viewport"]:
-        return CheckResult(WARNING, "Yatay taşma yok ama viewport etiketi eksik.", details, shot)
-    return CheckResult(PASSED, "Sayfa telefon ekranına sığıyor.", details, shot)
+        f.append(Finding(ERR, "Sayfa telefonda yana taşıyor",
+                         f"Ekran {d['width']}px, sayfa {d['scrollWidth']}px genişliğinde",
+                         why="Ziyaretçi içeriği görmek için sağa sola kaydırmak zorunda kalır; bu, mobilde en çok "
+                             "şikâyet edilen sorunlardandır.",
+                         fix="Taşan öğelere sabit genişlik (ör. width:1200px) yerine max-width:100% verin."))
+        for o in d["offenders"]:
+            f.append(Finding(INFO, "Taşan öğe", o))
+    else:
+        f.append(Finding(OK, "Sayfa telefon ekranına sığıyor", f"{d['width']}px genişlikte"))
+    if d["fontSize"] and d["fontSize"] < 14:
+        f.append(Finding(WARN, "Yazılar telefonda küçük", f"Temel yazı boyutu {d['fontSize']:.0f}px",
+                         why="Küçük yazı telefonda zor okunur.",
+                         fix="Gövde yazı boyutunu en az 16px yapın."))
+    if d["small"]:
+        f.append(Finding(WARN, "Parmakla basılması zor küçük düğme/bağlantılar", f"{d['small']} öğe 24px'ten küçük",
+                         why="Küçük dokunma alanları yanlış öğeye basılmasına yol açar.",
+                         fix="Düğme ve bağlantıların dokunma alanını en az 24×24px (tercihen 44×44px) yapın."))
+    problems = [x for x in f if x.level in (ERR, WARN)]
+    if not problems:
+        summary = "Sayfa telefonda düzgün görünüyor."
+    elif any(x.title == "Sayfa telefonda yana taşıyor" for x in f):
+        summary = "Sayfa telefonda yana taşıyor."
+    else:
+        summary = f"Mobilde {len(problems)} sorun bulundu."
+    return CheckResult(summary, f, shot)
 
 
 # ----------------------------------------------------------------------------- güvenlik
 SECURITY_HEADERS = {
-    "strict-transport-security": "HSTS (tarayıcıyı hep HTTPS kullanmaya zorlar)",
-    "content-security-policy": "Content-Security-Policy (betik enjeksiyonuna karşı)",
-    "x-content-type-options": "X-Content-Type-Options",
-    "referrer-policy": "Referrer-Policy",
+    "strict-transport-security": (
+        "HSTS başlığı yok",
+        "Tarayıcıya siteye her zaman şifreli (HTTPS) bağlanmasını söyler; araya girme saldırılarını zorlaştırır.",
+        "Sunucu ayarlarına ekleyin: Strict-Transport-Security: max-age=31536000"),
+    "content-security-policy": (
+        "İçerik güvenlik politikası (CSP) yok",
+        "Sitenize zararlı kod enjekte edilmesine (XSS) karşı önemli bir korumadır.",
+        "Sunucu ayarlarına bir Content-Security-Policy başlığı ekleyin; geliştiricinizden yardım alın."),
+    "x-content-type-options": (
+        "X-Content-Type-Options başlığı yok",
+        "Tarayıcının dosya türünü tahmin etmesini engeller; bazı saldırı türlerini kapatır.",
+        "Sunucu ayarlarına ekleyin: X-Content-Type-Options: nosniff"),
+    "referrer-policy": (
+        "Referrer-Policy başlığı yok",
+        "Ziyaretçiler başka sitelere geçerken hangi adres bilgisinin paylaşılacağını belirler.",
+        "Sunucu ayarlarına ekleyin: Referrer-Policy: strict-origin-when-cross-origin"),
 }
 
 
 @check("security", "HTTPS ve güvenlik başlıkları", "Güvenlik",
-       "Sitenin HTTPS kullanıp kullanmadığını ve yaygın güvenlik başlıklarını kontrol eder. Saldırı ya da tarama yapmaz.")
+       "Sitenin şifreli bağlantı (HTTPS) kullanıp kullanmadığını ve tarayıcıya verilen temel güvenlik "
+       "ayarlarını kontrol eder. Saldırı ya da açık taraması yapmaz.")
 def security(ctx: CheckContext) -> CheckResult:
     url = urlparse(ctx.page.url)
     headers = {k.lower(): v for k, v in (ctx.response.all_headers() if ctx.response else {}).items()}
-    found: list[tuple[str, str]] = []
     local = url.hostname in ("localhost", "127.0.0.1", "::1")
-    if url.scheme != "https":
-        found.append((WARNING if local else FAILED, "Site HTTPS kullanmıyor; veriler şifrelenmeden gönderiliyor."))
-    for h, label in SECURITY_HEADERS.items():
+    f: list[Finding] = []
+    if url.scheme == "https":
+        f.append(Finding(OK, "Site şifreli bağlantı (HTTPS) kullanıyor"))
+    else:
+        f.append(Finding(WARN if local else ERR, "Site şifreli bağlantı (HTTPS) kullanmıyor", ctx.page.url,
+                         why="Formlara girilen bilgiler (e-posta, parola) şifrelenmeden gönderilir. Tarayıcılar "
+                             "bu siteleri \"Güvenli değil\" diye işaretler; Google da HTTPS'i tercih eder.",
+                         fix="Barındırma firmanızdan ücretsiz bir SSL sertifikası (ör. Let's Encrypt) etkinleştirin "
+                             "ve tüm http adreslerini https'e yönlendirin."))
+    for h, (title, why, fix) in SECURITY_HEADERS.items():
         if h == "strict-transport-security" and url.scheme != "https":
             continue
-        if h not in headers:
-            found.append((WARNING, f"Eksik başlık: {label}"))
-    if not found:
-        return CheckResult(PASSED, "HTTPS etkin ve temel güvenlik başlıkları mevcut.")
-    return CheckResult(_worst(*(o for o, _ in found)), f"{len(found)} güvenlik bulgusu.", [m for _, m in found])
+        if h in headers:
+            f.append(Finding(OK, title.replace(" yok", " mevcut")))
+        else:
+            f.append(Finding(WARN, title, why=why, fix=fix))
+    problems = [x for x in f if x.level in (ERR, WARN)]
+    summary = "HTTPS ve güvenlik başlıkları yerinde." if not problems else f"{len(problems)} güvenlik bulgusu."
+    return CheckResult(summary, f)
 
 
 # ----------------------------------------------------------------------------- metin
@@ -278,8 +381,13 @@ def security(ctx: CheckContext) -> CheckResult:
 def text_present(ctx: CheckContext) -> CheckResult:
     text = (ctx.params.get("text") or "").strip()
     if not text:
-        return CheckResult(SKIPPED, "Aranacak metin girilmediği için atlandı.")
+        return skipped("Aranacak metin girilmediği için atlandı.")
     body = ctx.page.inner_text("body")
     if text.casefold() in body.casefold():
-        return CheckResult(PASSED, f"\"{text}\" sayfada bulundu.")
-    return CheckResult(FAILED, f"\"{text}\" sayfada bulunamadı.")
+        return CheckResult(f"\"{text}\" sayfada bulundu.", [Finding(OK, "Metin bulundu", text)])
+    return CheckResult(f"\"{text}\" sayfada bulunamadı.", [Finding(
+        ERR, "Metin bulunamadı", text,
+        why="Beklediğiniz içerik sayfada görünmüyor.",
+        fix="Metnin doğru yazıldığını ve sayfanın doğru adres olduğunu kontrol edin. İçerik bir düğmeye "
+            "tıklayınca açılıyorsa bu kontrol onu göremez.",
+    )])

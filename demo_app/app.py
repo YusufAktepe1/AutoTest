@@ -5,16 +5,20 @@ bağımlı olmaması için uygulama, test sırasında yerelde ayağa kaldırıl�
 """
 from __future__ import annotations
 
+import base64
 import html
+import json
 import re
 import secrets
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from demo_app.seed import DEMO_USERS
 
 app = FastAPI(title="AutoTest Demo App")
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # Basit, bellek içi oturum deposu: token -> e-posta
 SESSIONS: dict[str, str] = {}
@@ -29,21 +33,91 @@ button{margin-top:16px;padding:8px 16px}
 .error{color:#b91c1c;margin-top:12px}
 .field-error{color:#b91c1c;font-size:.9em}
 .success{color:#15803d}
-nav a{margin-right:12px}
+nav a{display:inline-block;padding:8px 12px 8px 0}
+footer{margin-top:32px;color:#6b7280;font-size:.9em}
 """
 
 
-def page(title: str, body: str) -> HTMLResponse:
+SITE_NAME = "AutoTest Örnek Test Sitesi"
+DESCRIPTION = "AutoTest için örnek uygulama: giriş, panel ve iletişim formu içeren küçük bir test sitesi."
+
+# SEO kontrollerinin "iyi sayfa" örneği olabilmesi için her sayfada yeterli açıklayıcı metin bulunur.
+FOOTER = (
+    "<footer><p>Bu site, AutoTest test platformunun kendi testlerinde kullandığı örnek bir uygulamadır. "
+    "Gerçek bir hizmet sunmaz ve girilen bilgiler hiçbir yere kaydedilmez. Giriş sayfası, kullanıcı paneli "
+    "ve iletişim formu; otomatik tarayıcı testlerinin doğru çalıştığını göstermek için hazırlanmıştır. "
+    "Testler formu doldurur, hata mesajlarını kontrol eder, sayfalar arasında gezinir ve her adımda ekran "
+    "görüntüsü alır. Site kontrolü özelliği ise bu sayfaları erişilebilirlik, arama motoru uyumu, mobil "
+    "görünüm, hız ve güvenlik başlıkları açısından inceler. Bilerek hatalı yazılmış örnek sayfa, aynı "
+    "kontrollerin sorunları nasıl raporladığını gösterir. Uygulama yalnızca kendi bilgisayarınızda çalışır, "
+    "internete açılmaz ve herhangi bir ücretli hizmete ihtiyaç duymaz.</p></footer>"
+)
+
+# Paylaşım önizlemesi için küçük bir PNG (1×1, mavi). Gerçek sitelerde 1200×630 önerilir.
+SHARE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAFAQJ/0Hc1wAAAAABJRU5ErkJggg=="
+)
+FAVICON_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
+    "<rect width='32' height='32' rx='6' fill='#1d4ed8'/>"
+    "<text x='16' y='22' font-size='16' text-anchor='middle' fill='#fff' font-family='sans-serif'>AT</text></svg>"
+)
+
+
+def page(title: str, body: str, request: Request | None = None) -> HTMLResponse:
+    full_title = f"{title} · {SITE_NAME}"
+    head_extra = ""
+    if request is not None:
+        url = str(request.url.replace(query=None, fragment=None))
+        base = str(request.base_url).rstrip("/")
+        jsonld = json.dumps({"@context": "https://schema.org", "@type": "WebSite", "name": SITE_NAME,
+                             "url": base + "/"}, ensure_ascii=False)
+        head_extra = (
+            f"<link rel='canonical' href='{html.escape(url)}'>"
+            f"<link rel='icon' href='/favicon.svg' type='image/svg+xml'>"
+            f"<meta property='og:title' content='{html.escape(full_title)}'>"
+            f"<meta property='og:description' content='{DESCRIPTION}'>"
+            f"<meta property='og:image' content='{base}/paylasim.png'>"
+            f"<meta property='og:url' content='{html.escape(url)}'>"
+            f"<meta property='og:type' content='website'>"
+            f"<meta name='twitter:card' content='summary_large_image'>"
+            f"<script type='application/ld+json'>{jsonld}</script>"
+        )
     return HTMLResponse(
         f"<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'>"
         f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
         f"<meta name='description' content='{DESCRIPTION}'>"
-        f"<title>{html.escape(title)} · AutoTest Demo</title><style>{STYLE}</style></head>"
-        f"<body>{body}</body></html>"
+        f"<title>{html.escape(full_title)}</title>{head_extra}<style>{STYLE}</style></head>"
+        f"<body>{body}{FOOTER}</body></html>"
     )
 
 
-DESCRIPTION = "AutoTest için örnek uygulama: giriş, panel ve iletişim formu içeren küçük bir test sitesi."
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots(request: Request):
+    base = str(request.base_url).rstrip("/")
+    # Hatalı örnek sayfa arama motorlarına kapalı: SEO taranabilirlik kontrolü bunu yakalamalı.
+    return f"User-agent: *\nAllow: /\nDisallow: /ornek-hatali\nSitemap: {base}/sitemap.xml\n"
+
+
+@app.get("/sitemap.xml")
+def sitemap(request: Request):
+    base = str(request.base_url).rstrip("/")
+    urls = "".join(f"<url><loc>{base}{p}</loc></url>" for p in ("/", "/contact"))
+    return Response(
+        f"<?xml version='1.0' encoding='UTF-8'?>"
+        f"<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>{urls}</urlset>",
+        media_type="application/xml",
+    )
+
+
+@app.get("/paylasim.png")
+def share_image():
+    return Response(SHARE_PNG, media_type="image/png")
+
+
+@app.get("/favicon.svg")
+def favicon():
+    return Response(FAVICON_SVG, media_type="image/svg+xml")
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'",
@@ -110,7 +184,7 @@ def login_form(error: str = "", email: str = "") -> str:
 def index(request: Request):
     if current_user(request):
         return RedirectResponse("/dashboard", status_code=303)
-    return page("Giriş", login_form())
+    return page("Giriş", login_form(), request)
 
 
 @app.post("/login", response_class=HTMLResponse)
@@ -144,6 +218,7 @@ def dashboard(request: Request):
         "Panel",
         f"{nav(user)}<h1>Panel</h1>"
         f"<p data-testid='welcome'>Hoş geldin, {html.escape(user)}</p>",
+        request,
     )
 
 
@@ -171,7 +246,7 @@ def contact_form(values: dict[str, str], errors: dict[str, str]) -> str:
 
 @app.get("/contact", response_class=HTMLResponse)
 def contact_page(request: Request):
-    return page("İletişim", nav(current_user(request)) + contact_form({}, {}))
+    return page("İletişim", nav(current_user(request)) + contact_form({}, {}), request)
 
 
 @app.post("/contact", response_class=HTMLResponse)

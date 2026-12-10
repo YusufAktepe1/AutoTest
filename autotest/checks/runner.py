@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from autotest.checks.base import ERROR, REGISTRY, SKIPPED, CheckContext, CheckResult
+from autotest.checks.base import ERR, ERROR, LEVEL_ORDER, REGISTRY, CheckContext, CheckResult, Finding, skipped
 from autotest.fsutil import atomic_write_text
 from autotest.report import write_reports
 
 # kontrollerin modüle kaydolması için içe aktarılır
-from autotest.checks import catalog  # noqa: F401
+from autotest.checks import catalog, seo  # noqa: F401
 
 
 def _record(cdef, result: CheckResult, duration: float, url: str) -> dict:
@@ -27,7 +28,14 @@ def _record(cdef, result: CheckResult, duration: float, url: str) -> dict:
         "error": result.details_text(),
         "screenshot": result.screenshot,
         "url": url,
-        "extra": {"summary": result.summary, "check_id": cdef.id},
+        "extra": {
+            "summary": result.summary,
+            "check_id": cdef.id,
+            "score": result.score,
+            "description": cdef.description,
+            # sorunlar önce: hata, uyarı, bilgi, iyi
+            "findings": [asdict(f) for f in sorted(result.findings, key=lambda f: -LEVEL_ORDER.index(f.level))],
+        },
     }
 
 
@@ -83,13 +91,17 @@ def run_checks(url: str, check_ids: list[str], params: dict[str, dict[str, str]]
             ctx.params = params.get(cid, {})
             t = time.time()
             if cdef.needs_page and ctx.page is None:
-                result = CheckResult(SKIPPED, "Sayfa açılamadığı için atlandı.")
+                result = skipped("Sayfa açılamadığı için atlandı.")
             else:
                 try:
                     result = cdef.func(ctx)
                 except Exception as exc:
-                    result = CheckResult(ERROR, "Kontrol çalışırken beklenmeyen bir hata oluştu.",
-                                         [str(exc).splitlines()[0] if str(exc) else repr(exc)])
+                    message = str(exc).splitlines()[0] if str(exc) else repr(exc)
+                    result = CheckResult("Kontrol çalışırken beklenmeyen bir hata oluştu.", [Finding(
+                        ERR, "Kontrol tamamlanamadı", message,
+                        why="Bu, sitenizdeki bir sorundan değil, kontrolün kendisinden kaynaklanıyor olabilir.",
+                        fix="Kontrolü tekrar çalıştırın; sorun sürerse AutoTest'e hata kaydı açın.",
+                    )], forced_outcome=ERROR)
             results.append(_record(cdef, result, time.time() - t, url))
             log(f"[{result.outcome}] {cdef.title}: {result.summary}")
             progress()

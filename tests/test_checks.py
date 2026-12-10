@@ -46,24 +46,21 @@ def outcomes(results: dict) -> dict[str, str]:
     return {k: v["outcome"] for k, v in results.items() if not k.startswith("_")}
 
 
+GENERAL = {"page_load", "console_errors", "broken_links", "accessibility", "mobile", "security", "text_present"}
+SEO = {"seo_meta", "seo_content", "seo_images", "seo_social", "seo_crawl", "seo_speed"}
+
+
 def test_tum_kontroller_kayitli():
-    assert set(REGISTRY) == {"page_load", "console_errors", "broken_links", "accessibility",
-                             "seo", "mobile", "security", "text_present"}
+    assert set(REGISTRY) == GENERAL | SEO
     for c in REGISTRY.values():
         assert c.title and c.description and c.category
+    assert {c.category for c in REGISTRY.values() if c.id in SEO} == {"SEO"}
 
 
 def test_saglam_sayfa_temiz_cikar(good):
-    assert outcomes(good) == {
-        "page_load": "passed",
-        "console_errors": "passed",
-        "broken_links": "passed",
-        "accessibility": "passed",
-        "seo": "passed",
-        "mobile": "passed",
-        "security": "warning",  # yerel demo HTTPS kullanmıyor; yerel adreste bu uyarıdır, hata değil
-        "text_present": "passed",
-    }, good["_log"]
+    expected = {cid: "passed" for cid in GENERAL | SEO}
+    expected["security"] = "warning"  # yerel demo HTTPS kullanmıyor; yerel adreste bu uyarıdır, hata değil
+    assert outcomes(good) == expected, good["_log"]
     assert good["_exit"] == 0
     assert good["page_load"]["screenshot"] and good["mobile"]["screenshot"]
 
@@ -74,30 +71,88 @@ def test_hatali_sayfadaki_sorunlar_yakalanir(bad):
         "console_errors": "failed",
         "broken_links": "failed",
         "accessibility": "failed",
-        "seo": "warning",
         "mobile": "failed",
         "security": "warning",
         "text_present": "failed",
+        "seo_meta": "failed",
+        "seo_content": "failed",
+        "seo_images": "failed",
+        "seo_social": "warning",
+        "seo_crawl": "failed",
+        "seo_speed": "passed",
     }, bad["_log"]
     assert bad["_exit"] == 1
+
+
+def test_html_rapor_site_duzeninde(bad, tmp_path_factory):
+    from autotest.report import render_site_html  # noqa: PLC0415
+
+    results = [v for k, v in bad.items() if not k.startswith("_")]
+    html = render_site_html(results, {"target": "http://x", "started_at": "2026-01-01T10:00:00",
+                                      "browser": "chromium", "duration": 1})
+    for fragment in ["Site Kontrol Raporu", "Önce bunları düzeltin", "Neden önemli?", "Nasıl düzeltilir?",
+                     "JavaScript hatası (2)", "2026-01-01 10:00:00"]:
+        assert fragment in html, fragment
+
+
+def findings(result: dict) -> list[dict]:
+    return result["extra"]["findings"]
+
+
+def test_bulgular_yapisal_ve_anlasilir(bad, good):
+    """Her sorun bulgusu: ne bulundu + neden önemli + nasıl düzeltilir. Sorunlar listenin başında gelir."""
+    order = ["error", "warning", "info", "ok"]
+    for results in (bad, good):
+        for cid, r in results.items():
+            if cid.startswith("_"):
+                continue
+            fs = findings(r)
+            assert fs, cid
+            assert [order.index(f["level"]) for f in fs] == sorted(order.index(f["level"]) for f in fs), cid
+            for f in fs:
+                assert f["title"], cid
+                if f["level"] in ("error", "warning") and cid != "text_present":
+                    assert f["why"] and f["fix"], f"{cid}: '{f['title']}' açıklamasız"
+            assert r["extra"]["description"]
+            score = r["extra"]["score"]
+            assert score is None or 0 <= score <= 100
+
+
+def test_puanlar(good, bad):
+    assert good["seo_meta"]["extra"]["score"] == 100
+    assert bad["seo_meta"]["extra"]["score"] < 50
+    assert bad["seo_social"]["extra"]["score"] == 70  # 3 uyarı × 10
 
 
 @pytest.mark.parametrize(
     ("check_id", "expected"),
     [
-        ("console_errors", ["2 konsol hatası", "Örnek konsol hatası", "undefinedFunction"]),
+        ("console_errors", ["2 JavaScript hatası", "Örnek konsol hatası", "undefinedFunction"]),
         ("broken_links", ["/olmayan-sayfa → HTTP 404", "/yok.png"]),
-        ("accessibility", ["lang", "Alt metni olmayan görsel", "Etiketi (label) olmayan form alanı",
-                           "Erişilebilir adı olmayan düğme", "Erişilebilir adı olmayan bağlantı", "h2 → h4"]),
-        ("seo", ["Başlık uzunluğu 1", "meta description", "H1", "Viewport"]),
-        ("mobile", ["yana taşıyor", "div"]),
-        ("security", ["HTTPS", "Content-Security-Policy"]),
+        ("accessibility", ["Sayfa dili belirtilmemiş", "alt metni", "Etiketi olmayan form alanı",
+                           "Düğme: button", "Bağlantı: a[href=\"/ornek-hatali\"]", "h2 → h4"]),
+        ("mobile", ["yana taşıyor", "div", "viewport"]),
+        ("security", ["HTTPS", "CSP"]),
+        ("seo_meta", ["Sayfa başlığı çok kısa", "\"X\" (1 karakter)", "meta description", "canonical",
+                      "viewport"]),
+        ("seo_content", ["ana başlık (H1) yok", "H2 → H4", "çok az yazı", "Metni olmayan bağlantılar"]),
+        ("seo_images", ["yüklenemiyor", "alt metni", "width/height"]),
+        ("seo_social", ["Open Graph", "og:image", "favicon", "JSON-LD"]),
+        ("seo_crawl", ["robots.txt ile engellenmiş", "Disallow: /ornek-hatali"]),
     ],
 )
 def test_bulgular_ayrintida_gorunur(bad, check_id, expected):
-    text = bad[check_id]["extra"]["summary"] + "\n" + bad[check_id]["error"]
+    text = "\n".join(f"{f['title']} {f['detail']}" for f in findings(bad[check_id])) + "\n" + bad[check_id]["error"] + "\n" + bad[check_id]["extra"]["summary"]
     for fragment in expected:
         assert fragment in text, f"{check_id}: '{fragment}' bulunamadı:\n{text}"
+
+
+def test_saglam_sayfada_seo_iyi_yanlar_gorunur(good):
+    titles = {f["title"] for cid in SEO for f in findings(good[cid]) if f["level"] == "ok"}
+    for t in ["Sayfa başlığı uygun uzunlukta", "Asıl adres (canonical) etiketi doğru", "Tek bir ana başlık (H1) var",
+              "Paylaşım görseli erişilebilir", "Yapılandırılmış veri var", "Site haritası var",
+              "robots.txt var ve bu sayfayı engellemiyor", "Sayfa sıkıştırılarak gönderiliyor"]:
+        assert t in titles, t
 
 
 def test_calisan_baglanti_kirik_sayilmaz(bad):
@@ -105,8 +160,10 @@ def test_calisan_baglanti_kirik_sayilmaz(bad):
 
 
 def test_acilamayan_sayfa(tmp_path, browser_name):
-    results = run_cli("http://127.0.0.1:9/", tmp_path, browser_name, "--checks", "page_load,seo,mobile")
-    assert outcomes(results) == {"page_load": "failed", "seo": "skipped", "mobile": "skipped"}
+    results = run_cli("http://127.0.0.1:9/", tmp_path, browser_name, "--checks", "page_load,seo_meta,mobile")
+    assert outcomes(results) == {"page_load": "failed", "seo_meta": "skipped", "mobile": "skipped"}
+    assert results["seo_meta"]["extra"]["score"] is None
+    assert findings(results["page_load"])[0]["fix"]
     assert (tmp_path / "index.html").exists()
 
 
@@ -118,3 +175,41 @@ def test_bilinmeyen_kontrol_reddedilir(tmp_path):
     )
     assert proc.returncode == 2
     assert "Bilinmeyen kontrol" in proc.stderr
+
+
+# ---------------------------------------------------------------- birim testleri (tarayıcısız)
+from autotest.checks.base import CheckResult, Finding  # noqa: E402
+from autotest.checks.seo import robots_blocks, robots_rules  # noqa: E402
+
+
+def test_sonuc_en_kotu_bulgudan_turer():
+    assert CheckResult("", [Finding("ok", "a")]).outcome == "passed"
+    assert CheckResult("", [Finding("ok", "a"), Finding("info", "b")]).outcome == "passed"
+    assert CheckResult("", [Finding("warning", "a")]).outcome == "warning"
+    r = CheckResult("", [Finding("warning", "a"), Finding("error", "b"), Finding("error", "c")])
+    assert r.outcome == "failed" and r.score == 100 - 10 - 30 - 30
+    assert CheckResult("", [Finding("error", "x")] * 9).score == 0
+
+
+@pytest.mark.parametrize(
+    ("robots", "path", "blocked"),
+    [
+        ("User-agent: *\nDisallow: /", "/", True),
+        ("User-agent: *\nDisallow:", "/", False),
+        ("User-agent: *\nDisallow: /admin", "/admin/giris", True),
+        ("User-agent: *\nDisallow: /admin", "/urunler", False),
+        ("User-agent: *\nDisallow: /\nAllow: /blog", "/blog/yazi", False),
+        ("User-agent: *\nDisallow: /*.pdf$", "/belge.pdf", True),
+        ("User-agent: *\nDisallow: /*.pdf$", "/belge.pdf.html", False),
+        ("User-agent: Googlebot\nDisallow:\n\nUser-agent: *\nDisallow: /", "/", False),
+        ("User-agent: BadBot\nDisallow: /", "/", False),
+    ],
+)
+def test_robots_kurallari(robots, path, blocked):
+    rules, _ = robots_rules(robots)
+    assert (robots_blocks(rules, path) is not None) == blocked
+
+
+def test_robots_sitemap_satiri():
+    _, sitemaps = robots_rules("User-agent: *\nAllow: /\nSitemap: https://a.com/sitemap.xml  # not")
+    assert sitemaps == ["https://a.com/sitemap.xml"]

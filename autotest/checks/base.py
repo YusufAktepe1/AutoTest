@@ -13,7 +13,15 @@ from playwright.sync_api import Browser, Page, Response
 # Bir kontrolün sonucu: passed | warning | failed | skipped | error
 PASSED, WARNING, FAILED, SKIPPED, ERROR = "passed", "warning", "failed", "skipped", "error"
 
-MAX_DETAILS = 25  # raporda listelenecek en fazla bulgu
+# Tek bir bulgunun önemi. "ok" = iyi durumda olan şey (kullanıcıya neyin doğru olduğunu da gösterir).
+OK, INFO, WARN, ERR = "ok", "info", "warning", "error"
+LEVEL_ORDER = [OK, INFO, WARN, ERR]
+
+# Puanlama: her kontrol 100'den başlar; hata ve uyarılar puan düşürür.
+ERROR_PENALTY = 30
+WARNING_PENALTY = 10
+
+MAX_DETAILS = 25  # düz metin çıktısında listelenecek en fazla bulgu
 
 
 @dataclass
@@ -26,19 +34,51 @@ class Param:
 
 
 @dataclass
+class Finding:
+    """Kullanıcıya gösterilen tek bir bulgu; teknik bilgisi olmayan biri de anlayabilmeli."""
+
+    level: str  # ok | info | warning | error
+    title: str  # ne bulundu (kısa, sade)
+    detail: str = ""  # kanıt: gerçek değer, adres, öğe
+    why: str = ""  # neden önemli
+    fix: str = ""  # nasıl düzeltilir
+
+
+@dataclass
 class CheckResult:
-    outcome: str
     summary: str
-    details: list[str] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
     screenshot: str = ""  # rapor klasörüne göre göreli yol
+    forced_outcome: str | None = None  # skipped / error gibi bulgudan türemeyen sonuçlar için
+
+    @property
+    def outcome(self) -> str:
+        if self.forced_outcome:
+            return self.forced_outcome
+        worst = max((f.level for f in self.findings), key=LEVEL_ORDER.index, default=OK)
+        return {ERR: FAILED, WARN: WARNING}.get(worst, PASSED)
+
+    @property
+    def score(self) -> int | None:
+        if self.forced_outcome in (SKIPPED, ERROR):
+            return None
+        errors = sum(f.level == ERR for f in self.findings)
+        warnings = sum(f.level == WARN for f in self.findings)
+        return max(0, 100 - errors * ERROR_PENALTY - warnings * WARNING_PENALTY)
 
     def details_text(self) -> str:
-        shown = self.details[:MAX_DETAILS]
-        extra = len(self.details) - len(shown)
-        lines = [f"• {d}" for d in shown]
-        if extra > 0:
-            lines.append(f"… ve {extra} bulgu daha")
+        """Komut satırı ve eski istemciler için düz metin; sorunlar önce."""
+        icons = {ERR: "✗", WARN: "!", INFO: "i", OK: "✓"}
+        ordered = sorted(self.findings, key=lambda f: -LEVEL_ORDER.index(f.level))
+        shown = ordered[:MAX_DETAILS]
+        lines = [f"{icons[f.level]} {f.title}" + (f" — {f.detail}" if f.detail else "") for f in shown]
+        if len(ordered) > len(shown):
+            lines.append(f"… ve {len(ordered) - len(shown)} bulgu daha")
         return "\n".join(lines)
+
+
+def skipped(reason: str) -> CheckResult:
+    return CheckResult(reason, forced_outcome=SKIPPED)
 
 
 @dataclass
@@ -57,6 +97,7 @@ class CheckContext:
     report_dir: str
     params: dict[str, str]
     request_delay: float = 0.15  # hedef siteye art arda istekler arasındaki bekleme (sn)
+    cache: dict = field(default_factory=dict)  # kontrollerin paylaştığı ölçümler (ör. SEO sayfa verisi)
 
 
 @dataclass

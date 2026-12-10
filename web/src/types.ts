@@ -42,7 +42,26 @@ export interface TestResult {
   error: string;
   screenshot: string;
   url: string;
-  extra?: { summary?: string; check_id?: string };
+  extra?: CheckExtra;
+}
+
+export type FindingLevel = "ok" | "info" | "warning" | "error";
+
+/** Site kontrolünün tek bir bulgusu: ne bulundu, kanıtı, neden önemli, nasıl düzeltilir. */
+export interface Finding {
+  level: FindingLevel;
+  title: string;
+  detail: string;
+  why: string;
+  fix: string;
+}
+
+export interface CheckExtra {
+  summary?: string;
+  check_id?: string;
+  score?: number | null;
+  description?: string;
+  findings?: Finding[];
 }
 
 export interface RunDetail extends RunMeta {

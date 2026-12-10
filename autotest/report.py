@@ -114,11 +114,155 @@ def render_html(results: list[dict], meta: dict) -> str:
 </main><script>{JS}</script></body></html>"""
 
 
+# ---------------------------------------------------------------- site kontrolü raporu
+SITE_CSS = """
+:root{--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--info:#2563eb;--skip:#6b7280;--bg:#f6f7f9;--line:#e3e6ea}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:var(--bg);color:#111827;line-height:1.45}
+header{background:#0f172a;color:#fff;padding:22px 32px}
+header h1{margin:0 0 4px;font-size:22px}header p{margin:0;color:#cbd5e1;font-size:14px;overflow-wrap:anywhere}
+main{padding:24px 32px;max-width:1000px;margin:auto;display:flex;flex-direction:column;gap:16px}
+.panel,.check{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.top{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.score{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;font-size:36px;font-weight:700;
+  border:10px solid var(--line);flex:none}
+.good{color:var(--ok)}.fair{color:var(--warn)}.poor{color:var(--bad)}
+.score.good{border-color:var(--ok)}.score.fair{border-color:var(--warn)}.score.poor{border-color:var(--bad)}
+.verdict{font-size:22px;font-weight:700}.tally{display:flex;gap:16px;font-weight:600;flex-wrap:wrap}
+.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:16px}
+.cat{border:1px solid var(--line);border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between}
+h2{font-size:17px;margin:0 0 8px}ol{margin:0;padding-left:22px}ol li{margin:4px 0}ol a{color:var(--bad);font-weight:600}
+.check{border-left:5px solid var(--skip)}.check.passed{border-left-color:var(--ok)}.check.warning{border-left-color:var(--warn)}
+.check.failed,.check.error{border-left-color:var(--bad)}
+.head{display:flex;justify-content:space-between;gap:12px}.head h3{margin:0;font-size:16px}
+.pill{font-size:22px;font-weight:700}.pill small{font-size:12px;color:var(--skip);font-weight:500}
+.sum{font-weight:600;margin:4px 0}.desc{color:var(--skip);font-size:13px;margin:4px 0 8px}
+ul{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+li.f{display:flex;gap:10px;padding:10px 12px;border-radius:8px;background:#f8fafc}
+li.error{background:#fef2f2}li.warning{background:#fffbeb}li.ok{background:#f0fdf4;padding:6px 12px}
+.i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;background:var(--info)}
+li.error .i{background:var(--bad)}li.warning .i{background:var(--warn)}li.ok .i{background:var(--ok)}
+.t{font-weight:600}.d{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;color:#374151}
+.x{font-size:13.5px;margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+details summary{cursor:pointer;color:var(--ok);font-weight:600;margin-top:8px}
+img.shot{max-width:280px;border:1px solid var(--line);border-radius:6px;margin-top:10px}
+.note{color:var(--skip);font-size:12px}
+@media print{header{background:#fff;color:#000}header p{color:#333}.check,.panel{break-inside:avoid}}
+"""
+
+LEVEL_ICON = {"error": "✗", "warning": "!", "info": "i", "ok": "✓"}
+
+
+def _tone(score: float) -> str:
+    return "good" if score >= 90 else "fair" if score >= 50 else "poor"
+
+
+def _verdict(score: float) -> tuple[str, str]:
+    if score >= 90:
+        return "Çok iyi", "Site genel olarak sağlıklı. Aşağıdaki küçük önerilere göz atabilirsiniz."
+    if score >= 70:
+        return "İyi", "Temel noktalar yerinde, ancak düzeltilmesi faydalı olacak birkaç konu var."
+    if score >= 50:
+        return "Orta", "Ziyaretçileri ve arama sıralamasını etkileyen sorunlar var. Önce kırmızı işaretli olanları düzeltin."
+    return "Zayıf", "Önemli sorunlar var. \"Önce bunları düzeltin\" listesinden başlayın."
+
+
+def _avg(rs: list[dict]) -> float | None:
+    scores = [r["extra"]["score"] for r in rs if isinstance((r.get("extra") or {}).get("score"), (int, float))]
+    return round(sum(scores) / len(scores)) if scores else None
+
+
+def group_findings(findings: list[dict]) -> list[dict]:
+    """Aynı türden bulguları (aynı başlık + açıklama) tek maddede toplar; arayüzdeki groupFindings ile aynı."""
+    groups: dict[tuple, dict] = {}
+    for f in findings:
+        key = (f["level"], f["title"], f.get("why", ""), f.get("fix", ""))
+        if key in groups:
+            g = groups[key]
+            g["count"] += 1
+            if f.get("detail"):
+                g["detail"] = (g["detail"] + "\n" + f["detail"]) if g["detail"] else f["detail"]
+        else:
+            groups[key] = {**f, "count": 1}
+    return list(groups.values())
+
+
+def _finding(f: dict) -> str:
+    count = f" ({f['count']} tane)" if f.get("count", 1) > 1 else ""
+    parts = [f"<div class='t'>{escape(f['title'])}{count}</div>"]
+    if f.get("detail"):
+        parts.append(f"<div class='d'>{escape(f['detail'])}</div>")
+    if f.get("why"):
+        parts.append(f"<p class='x'><b>Neden önemli?</b> {escape(f['why'])}</p>")
+    if f.get("fix"):
+        parts.append(f"<p class='x'><b>Nasıl düzeltilir?</b> {escape(f['fix'])}</p>")
+    return f"<li class='f {f['level']}'><span class='i'>{LEVEL_ICON.get(f['level'], 'i')}</span><div>{''.join(parts)}</div></li>"
+
+
+def render_site_html(results: list[dict], meta: dict) -> str:
+    overall = _avg(results)
+    findings = [(f, r) for r in results for f in group_findings(r["extra"].get("findings", []))]
+    errors = [(f, r) for f, r in findings if f["level"] == "error"]
+    n_warn = sum(f["level"] == "warning" for f, _ in findings)
+    n_ok = sum(f["level"] == "ok" for f, _ in findings)
+
+    top = "<p>Puan hesaplanacak sonuç yok.</p>"
+    if overall is not None:
+        label, text = _verdict(overall)
+        top = (f"<div class='top'><div class='score {_tone(overall)}'>{overall}</div><div>"
+               f"<div class='verdict {_tone(overall)}'>{label}</div><p>{text}</p>"
+               f"<div class='tally'><span class='poor'>✗ {len(errors)} sorun türü</span>"
+               f"<span class='fair'>! {n_warn} öneri</span><span class='good'>✓ {n_ok} doğru</span></div></div></div>")
+    cats: dict[str, list[dict]] = {}
+    for r in results:
+        cats.setdefault(r["module"], []).append(r)
+    cat_html = "".join(
+        f"<div class='cat'><span>{escape(c)}</span><b class='{_tone(s) if s is not None else ''}'>"
+        f"{s if s is not None else '—'}</b></div>" for c, rs in cats.items() for s in [_avg(rs)]
+    )
+    priority = ""
+    if errors:
+        items = "".join(f"<li><a href='#{escape(r['extra']['check_id'])}'>{escape(f['title'])}"
+                        f"{' (' + str(f['count']) + ')' if f['count'] > 1 else ''}</a> "
+                        f"<span class='note'>— {escape(r['name'])}</span></li>" for f, r in errors[:8])
+        more = f"<p class='note'>… ve {len(errors) - 8} sorun daha.</p>" if len(errors) > 8 else ""
+        priority = f"<section class='panel'><h2>Önce bunları düzeltin</h2><ol>{items}</ol>{more}</section>"
+
+    cards = []
+    for r in sorted(results, key=lambda r: r["extra"].get("score") if r["extra"].get("score") is not None else 101):
+        ex = r["extra"]
+        fs = group_findings(ex.get("findings", []))
+        main_fs = "".join(_finding(f) for f in fs if f["level"] != "ok")
+        oks = [f for f in fs if f["level"] == "ok"]
+        ok_html = (f"<details><summary>✓ {len(oks)} nokta doğru</summary><ul>{''.join(_finding(f) for f in oks)}</ul>"
+                   f"</details>") if oks else ""
+        score = ex.get("score")
+        pill = (f"<div class='pill {_tone(score)}'>{score}<small>/100</small></div>" if score is not None
+                else f"<div class='pill'><small>{STATUS_LABELS.get(r['outcome'], '')}</small></div>")
+        shot = (f"<a href='{escape(r['screenshot'])}' target='_blank'><img class='shot' loading='lazy' "
+                f"src='{escape(r['screenshot'])}' alt='Ekran görüntüsü'></a>") if r["screenshot"] else ""
+        cards.append(
+            f"<article class='check {r['outcome']}' id='{escape(ex.get('check_id', ''))}'>"
+            f"<div class='head'><div><h3>{escape(r['name'])}</h3><div class='sum'>{escape(ex.get('summary', ''))}</div>"
+            f"</div>{pill}</div><div class='desc'>{escape(ex.get('description', ''))}</div>"
+            f"{f'<ul>{main_fs}</ul>' if main_fs else ''}{ok_html}{shot}</article>"
+        )
+    return f"""<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>AutoTest Site Raporu · {escape(meta['target'])}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>{SITE_CSS}</style></head>
+<body><header><h1>Site Kontrol Raporu</h1>
+<p>{escape(meta['target'])} · {escape(meta['started_at'].replace('T', ' '))} · Tarayıcı: {escape(meta['browser'])} · {meta['duration']} sn</p></header>
+<main><section class="panel">{top}<div class="cats">{cat_html}</div>
+<p class="note">Her kontrol 100 puanla başlar; her sorun 30, her öneri 10 puan düşürür. Genel puan, kontrollerin ortalamasıdır.</p>
+</section>{priority}{''.join(cards)}</main></body></html>"""
+
+
 def write_reports(report_dir: Path, results: list[dict], meta: dict) -> Path:
     report_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
         report_dir / "results.json", json.dumps({"meta": meta, "results": results}, ensure_ascii=False, indent=2)
     )
     html_path = report_dir / "index.html"
-    html_path.write_text(render_html(results, meta), encoding="utf-8")
+    is_site = bool(results) and all("findings" in (r.get("extra") or {}) for r in results)
+    html_path.write_text((render_site_html if is_site else render_html)(results, meta), encoding="utf-8")
     return html_path

@@ -52,7 +52,8 @@ autotest/
   fsutil.py      atomic_write_text (Windows'ta dosya kilidine karşı yeniden dener)
   checks/        kontrol kataloğu
     base.py      CheckDef, CheckContext, CheckResult, @check kaydı, sonuç sabitleri
-    catalog.py   kontrollerin kendisi
+    catalog.py   genel kontroller (yükleme, konsol, bağlantılar, erişilebilirlik, mobil, güvenlik)
+    seo.py       6 SEO kontrolü (meta, içerik, görseller, sosyal/JSON-LD, robots/sitemap, hız)
     runner.py    sayfayı bir kez yükler, seçilen kontrolleri sırayla çalıştırır
     __main__.py  komut satırı
 demo_app/        test edilen örnek site; /ornek-hatali bilerek hatalı sayfa (kontrollerin testi için)
@@ -67,8 +68,14 @@ tests/           test_login, test_contact_form, test_navigation (E2E), test_repo
   (`nodeid, name, module, outcome, duration, error, screenshot, url, extra`). Sonuçlar:
   `passed | warning | failed | error | skipped`. `warning` yalnızca site kontrollerinde kullanılır.
   Şemayı değiştirirsen `report.py`, `web/src/types.ts` ve `RunDetailPage` birlikte güncellenmeli.
-- **Yeni kontrol eklemek:** `checks/catalog.py` içinde `@check(id, başlık, kategori, açıklama)` ile bir
-  fonksiyon yaz, `CheckResult(outcome, özet, ayrıntılar, ekran_görüntüsü)` döndür. Hem iyi sayfada
+- **Yeni kontrol eklemek:** `checks/catalog.py` (genel) ya da `checks/seo.py` (SEO) içinde
+  `@check(id, başlık, kategori, açıklama)` ile bir fonksiyon yaz, `CheckResult(özet, [Finding(...)], ekran_görüntüsü)`
+  döndür. Sonuç (`outcome`) ve puan (`score`) bulgulardan türetilir: en kötü bulgu `error` → failed,
+  `warning` → warning; puan 100 − 30×hata − 10×uyarı. Atlanan/çöken kontroller `forced_outcome` kullanır.
+  **Bulgular sade Türkçe yazılır** ve teknik bilgisi olmayan biri için anlaşılır olmalı: `title` (ne bulundu),
+  `detail` (kanıt: gerçek değer/adres), `why` (neden önemli), `fix` (nasıl düzeltilir, mümkünse örnek kodla).
+  Her `error`/`warning` bulgusunda `why` ve `fix` zorunlu (test ediliyor). İyi olan şeyler de `ok` bulgusu
+  olarak eklenir. Arayüz ve HTML rapor aynı başlık+açıklamalı bulguları tek maddede toplar. Hem iyi sayfada
   (`/contact`) hem `/ornek-hatali` sayfasında beklenen sonucu `tests/test_checks.py`'ye ekle;
   `test_tum_kontroller_kayitli` listesini güncelle. Arayüz kontrolleri `/api/checks`'ten okur.
 - **Windows dosya kilidi:** Sunucu `results.json`/`meta.json`'u okurken üzerine yazmak `os.replace`

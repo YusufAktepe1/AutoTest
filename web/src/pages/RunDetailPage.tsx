@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, fileUrl } from "../api";
 import { OutcomeBadge, StatusBadge } from "../components/Badge";
+import SiteReport from "../components/SiteReport";
 import { OUTCOME_LABEL, formatDate, formatDuration } from "../format";
 import { usePolling } from "../hooks";
 import type { Outcome, RunDetail, TestResult } from "../types";
@@ -105,14 +106,17 @@ export default function RunDetailPage({ runId }: { runId: string }) {
             {site ? `${run.checks?.length ?? 0} kontrol` : run.tests.length ? `${run.tests.length} seçili test` : "Tüm testler"}
           </dd></div>
         </dl>
-        <div className="cards">
+        {!site && <div className="cards">
           <div className="card"><b>{total}</b><span>{done ? "Toplam" : "Tamamlanan"}</span></div>
           <div className="card ok"><b>{counts.passed}</b><span>Başarılı</span></div>
           {(site || counts.warning > 0) && <div className="card warn"><b>{counts.warning}</b><span>Uyarı</span></div>}
           <div className="card bad"><b>{counts.failed + counts.error}</b><span>Başarısız</span></div>
           <div className="card"><b>{counts.skipped}</b><span>Atlandı</span></div>
           <div className="card"><b>{total ? `%${Math.round((counts.passed / total) * 100)}` : "—"}</b><span>Başarı oranı</span></div>
-        </div>
+        </div>}
+        {site && !done && (
+          <p className="muted">{run.results.length} / {run.checks?.length ?? "?"} kontrol tamamlandı…</p>
+        )}
         {done && run.results.length > 0 && (
           <a className="button-link" href={fileUrl(run.id, "index.html")} target="_blank" rel="noreferrer">
             HTML raporu aç ↗
@@ -120,7 +124,11 @@ export default function RunDetailPage({ runId }: { runId: string }) {
         )}
       </section>
 
-      {run.results.length > 0 && (
+      {site && run.results.length > 0 && (
+        <SiteReport runId={run.id} results={run.results} done={done} onImage={setImage} />
+      )}
+
+      {!site && run.results.length > 0 && (
         <section className="panel">
           <div className="filters">
             {(["all", "failed", "error", "warning", "passed", "skipped"] as const)

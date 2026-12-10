@@ -70,10 +70,17 @@ Her çalıştırma `runs/<id>/` klasöründe saklanır: `meta.json`, `results.js
 | Konsol hataları | JavaScript hataları ve yakalanmamış istisnalar |
 | Kırık bağlantılar | Aynı sitedeki bağlantılar (en fazla 40, istekler arasında beklenir) ve yüklenemeyen görsel/betik/stil dosyaları |
 | Temel erişilebilirlik | `lang`, görsel alt metni, form etiketleri, düğme/bağlantı adları, başlık sırası |
-| SEO temelleri | Başlık ve açıklama uzunluğu, H1, viewport, `noindex` |
 | Mobil görünüm | 390×844 ekranda yatay taşma, taşan öğeler, ekran görüntüsü |
 | HTTPS ve güvenlik başlıkları | HTTPS, HSTS, CSP, X-Content-Type-Options, Referrer-Policy |
 | Metin sayfada var mı | Verdiğiniz metnin sayfada geçip geçmediği |
+| SEO: başlık, açıklama ve meta etiketleri | Başlık/açıklama uzunluğu ve tekrarı, `noindex`/`nofollow` (etiket ve `X-Robots-Tag`), canonical, dil, karakter kodlaması, viewport, hreflang, adres (URL) yapısı |
+| SEO: başlıklar ve içerik | Tek H1, başlık sırası, kelime sayısı, başlıktaki kelimelerin içerikte geçmesi, site içi bağlantılar, "buraya tıklayın" gibi anlamsız bağlantı metinleri, site içi `nofollow` |
+| SEO: görseller | Yüklenmeyen görseller, alt metni (eksik, uzun, dosya adı), dosya boyutu, gereğinden büyük görseller, `width`/`height`, WebP/AVIF, tembel yükleme |
+| SEO: sosyal medya önizlemesi ve yapılandırılmış veri | Open Graph ve X kartı, paylaşım görselinin açılması, favicon, JSON-LD (okunabilirlik ve `@type`) |
+| SEO: taranabilirlik | `robots.txt` (siteyi ya da sayfayı engelliyor mu), site haritası (`sitemap.xml`), http → https yönlendirmesi |
+| SEO: hız ve sayfa ağırlığı | Sunucu yanıtı (TTFB), FCP, LCP, CLS, sayfa ağırlığı, istek sayısı, sıkıştırma, açılışı geciktiren betikler, HTML öğe sayısı |
+
+Her bulgu sade bir dille üç şey söyler: **ne bulundu** (kanıtıyla), **neden önemli**, **nasıl düzeltilir**. Her kontrol 100 puanla başlar; her sorun 30, her öneri 10 puan düşürür. Rapor genel puanı, kategori puanlarını ve "Önce bunları düzeltin" listesini en üstte gösterir. SEO kontrolleri yalnızca tarayıcının kendi ölçümlerini kullanır; ücretli bir hizmete bağlı değildir ve siteye yalnızca birkaç istek atar (robots.txt, site haritası, paylaşım görseli).
 
 Arayüzde **Site kontrolü** sekmesinden ya da komut satırından:
 
@@ -119,7 +126,7 @@ python -m autotest --target-url http://localhost:3000   # başka bir uygulama
 | Uç nokta | Açıklama |
 |---|---|
 | `GET /api/checks` | Kontrol kataloğu |
-| `POST /api/site-runs` | Site kontrolü başlatır: `{"url": "https://…", "checks": ["page_load", "seo"], "params": {"text_present": {"text": "…"}}, "browser": "chromium"}` |
+| `POST /api/site-runs` | Site kontrolü başlatır: `{"url": "https://…", "checks": ["page_load", "seo_meta"], "params": {"text_present": {"text": "…"}}, "browser": "chromium"}` |
 | `GET /api/tests` | Test listesi (`?refresh=true` ile yeniden okur) |
 | `POST /api/runs` | Çalıştırma başlatır: `{"tests": [], "browser": "chromium", "target_url": null, "headed": false}`. Boş `tests` tüm testler demektir. Aynı anda tek çalıştırma yapılabilir (sürüyorsa `409`). |
 | `GET /api/runs` | Çalıştırma geçmişi ve süren çalıştırma |
