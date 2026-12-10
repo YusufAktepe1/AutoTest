@@ -138,6 +138,10 @@ h2{font-size:17px;margin:0 0 8px}ol{margin:0;padding-left:22px}ol li{margin:4px 
 .pill{font-size:22px;font-weight:700}.pill small{font-size:12px;color:var(--skip);font-weight:500}
 .sum{font-weight:600;margin:4px 0}.desc{color:var(--skip);font-size:13px;margin:4px 0 8px}
 ul{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+.mks{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.mk{display:inline-block;min-width:20px;height:20px;padding:0 6px;border-radius:10px;color:#fff;font-size:12px;
+font-weight:700;line-height:20px;text-align:center;background:#d97706}.mk.error{background:#dc2626}
+img.marked{outline:2px solid #dc2626;outline-offset:1px}
 li.f{display:flex;gap:10px;padding:10px 12px;border-radius:8px;background:#f8fafc}
 li.error{background:#fef2f2}li.warning{background:#fffbeb}li.ok{background:#f0fdf4;padding:6px 12px}
 .i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;background:var(--info)}
@@ -183,13 +187,16 @@ def group_findings(findings: list[dict]) -> list[dict]:
         key = (f["level"], f["title"], f.get("why", ""), f.get("fix", ""))
         page, detail = f.get("page", ""), f.get("detail", "")
         line = (f"{page}: {detail}" if detail else page) if page else detail
+        marker = (f"{page} · {f['marker']}" if page else str(f["marker"])) if f.get("marker") else ""
         if key in groups:
             g = groups[key]
             g["count"] += 1
             if line:
                 g["lines"].append(line)
+            if marker:
+                g["markers"].append(marker)
         else:
-            groups[key] = {**f, "count": 1, "lines": [line] if line else []}
+            groups[key] = {**f, "count": 1, "lines": [line] if line else [], "markers": [marker] if marker else []}
     out = []
     for g in groups.values():
         lines = g.pop("lines")
@@ -203,6 +210,9 @@ def _finding(f: dict) -> str:
     parts = [f"<div class='t'>{escape(f['title'])}{count}</div>"]
     if f.get("detail"):
         parts.append(f"<div class='d'>{escape(f['detail'])}</div>")
+    if f.get("markers"):
+        badges = "".join(f"<span class='mk {f['level']}'>{escape(m)}</span>" for m in f["markers"][:12])
+        parts.append(f"<div class='mks'><span class='note'>İşaretli görüntüde:</span>{badges}</div>")
     if f.get("why"):
         parts.append(f"<p class='x'><b>Neden önemli?</b> {escape(f['why'])}</p>")
     if f.get("fix"):
@@ -306,8 +316,14 @@ def render_site_html(results: list[dict], meta: dict) -> str:
         score = ex.get("score")
         pill = (f"<div class='pill {_tone(score)}'>{score}<small>/100</small></div>" if score is not None
                 else f"<div class='pill'><small>{STATUS_LABELS.get(r['outcome'], '')}</small></div>")
-        shot = (f"<a href='{escape(r['screenshot'])}' target='_blank'><img class='shot' loading='lazy' "
-                f"src='{escape(r['screenshot'])}' alt='Ekran görüntüsü'></a>") if r["screenshot"] else ""
+        shots = [(m["path"], "Sorunlu yerler işaretli" + (f" · {m['page']}" if m.get("page") else ""), "shot marked")
+                 for m in ex.get("marked", [])[:6]]
+        if r["screenshot"]:
+            shots.append((r["screenshot"], "Ekran görüntüsü", "shot"))
+        shot = "<div class='shots'>" + "".join(
+            f"<figure><a href='{escape(p)}' target='_blank'><img class='{cls}' loading='lazy' src='{escape(p)}' "
+            f"alt='{escape(label)}'></a><figcaption class='note'>{escape(label)}</figcaption></figure>"
+            for p, label, cls in shots) + "</div>" if shots else ""
         cards.append(
             f"<article class='check {r['outcome']}' id='{escape(ex.get('check_id', ''))}'>"
             f"<div class='head'><div><h3>{escape(r['name'])}</h3><div class='sum'>{escape(ex.get('summary', ''))}</div>"

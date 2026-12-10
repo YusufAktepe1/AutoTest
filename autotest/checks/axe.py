@@ -171,6 +171,7 @@ def accessibility_axe(ctx: CheckContext) -> CheckResult:
             detail,
             why=f"{why} Etki düzeyi: {IMPACT_TR.get(impact, impact)}.",
             fix=f"{fix}\nAyrıntılı rehber (İngilizce): {v['helpUrl']}",
+            targets=targets,
         ))
     if data["incomplete"]:
         f.append(Finding(INFO, "Elle bakılması gereken noktalar",

@@ -13,6 +13,7 @@ Web siteleri için Playwright tabanlı test platformu. **Herhangi bir sitenin ad
 - **Site kontrolü:** Adresi girin, kontrolleri işaretleyin, çalıştırın. Sayfa açılışı, konsol hataları, kırık bağlantılar, erişilebilirlik, SEO, mobil görünüm, HTTPS/güvenlik başlıkları ve metin arama. Sonuçlar başarılı / uyarı / başarısız olarak, ayrıntı ve ekran görüntüsüyle gelir.
 - **Tüm siteyi tarama:** Bağlantılardan ve site haritasından en fazla 50 sayfa bulunur, her sayfa kontrol edilir; tekrarlanan başlık/açıklama, kırık sayfalar ve site haritasında olup bağlantı verilmeyen sayfalar "Site geneli" başlığında toplanır.
 - **Önceki kontrolle karşılaştırma:** Aynı adres yeniden kontrol edilince puan değişimi, düzelen ve yeni çıkan sorunlar, ekran görüntüsünün piksel farkı (değişen yerler kırmızı) gösterilir.
+- **Sorunlu yerler işaretli:** Erişilebilirlik ve mobil sorunlarında ilgili öğeler ekran görüntüsünde numaralı kırmızı (sorun) ya da turuncu (öneri) çerçeveyle işaretlenir; bulgu listesindeki numara resimdeki numarayla eşleşir.
 - **Derin erişilebilirlik:** axe-core ile WCAG 2.2 AA kuralları; bulgular Türkçe açıklamalı.
 - **Kodsuz senaryolar:** "Yaz, tıkla, şu yazı görünmeli" gibi adımlarla kod yazmadan senaryo kurup çalıştırma; her adımın ekran görüntüsü.
 - **PDF rapor:** Her çalıştırmanın raporu tek tıkla PDF olarak indirilebilir.

@@ -12,6 +12,7 @@ from urllib.parse import urldefrag, urljoin, urlparse
 from autotest.checks.base import (
     ERR, INFO, OK, WARN, CheckContext, CheckResult, Finding, Param, check, skipped,
 )
+from autotest.checks.mark import TAG_JS, mark_problems
 
 SLOW_LOAD_SECONDS = 3.0
 VERY_SLOW_LOAD_SECONDS = 10.0
@@ -179,7 +180,7 @@ def broken_links(ctx: CheckContext) -> CheckResult:
 
 # ----------------------------------------------------------------------------- erişilebilirlik
 A11Y_SCRIPT = """
-() => {
+() => {""" + TAG_JS + """
   const out = {lang: document.documentElement.getAttribute('lang') || '', imgNoAlt: [], unlabeled: [],
                unnamed: [], skips: [], images: document.images.length};
   const name = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '').trim();
@@ -191,22 +192,22 @@ A11Y_SCRIPT = """
     return s;
   };
   document.querySelectorAll('img').forEach(img => {
-    if (!img.hasAttribute('alt')) out.imgNoAlt.push(img.currentSrc || img.src);
+    if (!img.hasAttribute('alt')) out.imgNoAlt.push([img.currentSrc || img.src, tag(img)]);
   });
   document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]), select, textarea')
     .forEach(el => {
       const labelled = (el.labels && el.labels.length) || el.getAttribute('aria-label') ||
                        el.getAttribute('aria-labelledby') || el.getAttribute('title');
-      if (!labelled) out.unlabeled.push(desc(el));
+      if (!labelled) out.unlabeled.push([desc(el), tag(el)]);
     });
   document.querySelectorAll('button, a[href], [role=button]').forEach(el => {
     const hasImgAlt = [...el.querySelectorAll('img[alt]')].some(i => i.alt.trim());
-    if (!name(el) && !hasImgAlt) out.unnamed.push((el.tagName === 'A' ? 'Bağlantı: ' : 'Düğme: ') + desc(el));
+    if (!name(el) && !hasImgAlt) out.unnamed.push([(el.tagName === 'A' ? 'Bağlantı: ' : 'Düğme: ') + desc(el), tag(el)]);
   });
   let prev = 0;
   document.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => {
     const lvl = +h.tagName[1];
-    if (prev && lvl > prev + 1) out.skips.push(`h${prev} → h${lvl} ("${h.innerText.trim().slice(0, 40)}")`);
+    if (prev && lvl > prev + 1) out.skips.push([`h${prev} → h${lvl} ("${h.innerText.trim().slice(0, 40)}")`, tag(h)]);
     prev = lvl;
   });
   return out;
@@ -231,22 +232,22 @@ def accessibility(ctx: CheckContext) -> CheckResult:
                          why="Ekran okuyucular metni hangi dilde okuyacağını bilemez; Türkçe metin İngilizce "
                              "telaffuzla okunabilir.",
                          fix="Sayfanın en başındaki <html> etiketine dil ekleyin: <html lang=\"tr\">"))
-    for src in d["imgNoAlt"]:
-        f.append(Finding(ERR, "Açıklaması (alt metni) olmayan görsel", src, why=SCREEN_READER_WHY,
+    for src, sel in d["imgNoAlt"]:
+        f.append(Finding(ERR, "Açıklaması (alt metni) olmayan görsel", src, why=SCREEN_READER_WHY, targets=[sel],
                          fix="Görsele ne gösterdiğini anlatan bir alt metni ekleyin: <img src=\"…\" alt=\"Kırmızı "
                              "spor ayakkabı\">. Süs amaçlı görsellerde boş bırakın: alt=\"\"."))
     if d["images"] and not d["imgNoAlt"]:
         f.append(Finding(OK, "Tüm görsellerin açıklaması var", plural(d["images"], "görsel")))
-    for el in d["unlabeled"]:
-        f.append(Finding(ERR, "Etiketi olmayan form alanı", el, why=SCREEN_READER_WHY,
+    for el, sel in d["unlabeled"]:
+        f.append(Finding(ERR, "Etiketi olmayan form alanı", el, why=SCREEN_READER_WHY, targets=[sel],
                          fix="Alanın üstüne ne girileceğini söyleyen bir etiket ekleyin: "
                              "<label for=\"eposta\">E-posta</label> <input id=\"eposta\">"))
-    for el in d["unnamed"]:
-        f.append(Finding(ERR, "Adı olmayan düğme ya da bağlantı", el, why=SCREEN_READER_WHY,
+    for el, sel in d["unnamed"]:
+        f.append(Finding(ERR, "Adı olmayan düğme ya da bağlantı", el, why=SCREEN_READER_WHY, targets=[sel],
                          fix="Düğmenin içine metin yazın; yalnızca simge varsa aria-label ekleyin: "
                              "<button aria-label=\"Menüyü aç\">☰</button>"))
-    for s in d["skips"]:
-        f.append(Finding(WARN, "Başlık seviyesi atlanmış", s,
+    for s, sel in d["skips"]:
+        f.append(Finding(WARN, "Başlık seviyesi atlanmış", s, targets=[sel],
                          why="Ekran okuyucu kullananlar sayfada başlıklar arasında gezinir; atlanan seviye, "
                              "eksik bir bölüm varmış gibi algılanır.",
                          fix="Başlıkları sırayla kullanın: H1'in altında H2, onun altında H3."))
@@ -257,7 +258,7 @@ def accessibility(ctx: CheckContext) -> CheckResult:
 
 # ----------------------------------------------------------------------------- mobil
 OVERFLOW_SCRIPT = """
-() => {
+() => {""" + TAG_JS + """
   const w = document.documentElement.clientWidth;
   const offenders = [];
   if (document.documentElement.scrollWidth > w + 1) {
@@ -267,7 +268,7 @@ OVERFLOW_SCRIPT = """
         let s = el.tagName.toLowerCase();
         if (el.id) s += '#' + el.id;
         else if (typeof el.className === 'string' && el.className.trim()) s += '.' + el.className.trim().split(/\\s+/)[0];
-        offenders.push(`${s} (${Math.round(r.right)}px genişliğe uzanıyor)`);
+        offenders.push([`${s} (${Math.round(r.right)}px genişliğe uzanıyor)`, tag(el)]);
       }
     });
   }
@@ -276,7 +277,7 @@ OVERFLOW_SCRIPT = """
     if (el.tagName === 'A' && el.closest('p, li, td, dd, blockquote')) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24);
-  }).length;
+  }).map(tag);
   const fontSize = parseFloat(getComputedStyle(document.body).fontSize);
   return {width: w, scrollWidth: document.documentElement.scrollWidth, offenders, small, fontSize,
           viewport: !!document.querySelector('meta[name="viewport"]')};
@@ -297,9 +298,21 @@ def mobile(ctx: CheckContext) -> CheckResult:
         page.goto(ctx.url, wait_until="load", timeout=30_000)
         d = page.evaluate(OVERFLOW_SCRIPT)
         shot = screenshot(ctx, page, "mobile")
+        result = CheckResult("", _mobile_findings(d), shot)
+        mark_problems(ctx, page, result, "mobile")  # telefon görünümünde işaretle (sayfa kapanmadan)
     finally:
         context.close()
+    problems = [x for x in result.findings if x.level in (ERR, WARN)]
+    if not problems:
+        result.summary = "Sayfa telefonda düzgün görünüyor."
+    elif any(x.title == "Sayfa telefonda yana taşıyor" for x in result.findings):
+        result.summary = "Sayfa telefonda yana taşıyor."
+    else:
+        result.summary = f"Mobilde {len(problems)} sorun bulundu."
+    return result
 
+
+def _mobile_findings(d: dict) -> list[Finding]:
     f: list[Finding] = []
     if not d["viewport"]:
         f.append(Finding(ERR, "Mobil uyum etiketi (viewport) yok",
@@ -313,8 +326,9 @@ def mobile(ctx: CheckContext) -> CheckResult:
                          f"Ekran {d['width']}px, sayfa {d['scrollWidth']}px genişliğinde",
                          why="Ziyaretçi içeriği görmek için sağa sola kaydırmak zorunda kalır; bu, mobilde en çok "
                              "şikâyet edilen sorunlardandır.",
-                         fix="Taşan öğelere sabit genişlik (ör. width:1200px) yerine max-width:100% verin."))
-        for o in d["offenders"]:
+                         fix="Taşan öğelere sabit genişlik (ör. width:1200px) yerine max-width:100% verin.",
+                         targets=[sel for _, sel in d["offenders"]]))
+        for o, _ in d["offenders"]:
             f.append(Finding(INFO, "Taşan öğe", o))
     else:
         f.append(Finding(OK, "Sayfa telefon ekranına sığıyor", f"{d['width']}px genişlikte"))
@@ -323,17 +337,11 @@ def mobile(ctx: CheckContext) -> CheckResult:
                          why="Küçük yazı telefonda zor okunur.",
                          fix="Gövde yazı boyutunu en az 16px yapın."))
     if d["small"]:
-        f.append(Finding(WARN, "Parmakla basılması zor küçük düğme/bağlantılar", f"{d['small']} öğe 24px'ten küçük",
+        f.append(Finding(WARN, "Parmakla basılması zor küçük düğme/bağlantılar", f"{len(d['small'])} öğe 24px'ten küçük",
+                         targets=d["small"],
                          why="Küçük dokunma alanları yanlış öğeye basılmasına yol açar.",
                          fix="Düğme ve bağlantıların dokunma alanını en az 24×24px (tercihen 44×44px) yapın."))
-    problems = [x for x in f if x.level in (ERR, WARN)]
-    if not problems:
-        summary = "Sayfa telefonda düzgün görünüyor."
-    elif any(x.title == "Sayfa telefonda yana taşıyor" for x in f):
-        summary = "Sayfa telefonda yana taşıyor."
-    else:
-        summary = f"Mobilde {len(problems)} sorun bulundu."
-    return CheckResult(summary, f, shot)
+    return f
 
 
 # ----------------------------------------------------------------------------- güvenlik

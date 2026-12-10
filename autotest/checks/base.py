@@ -43,6 +43,8 @@ class Finding:
     why: str = ""  # neden önemli
     fix: str = ""  # nasıl düzeltilir
     page: str = ""  # çok sayfalı taramada bulgunun bulunduğu sayfa (yol)
+    targets: list[str] = field(default_factory=list)  # sorunlu öğelerin CSS seçicileri (işaretleme için)
+    marker: int = 0  # işaretli ekran görüntüsündeki numara (0: işaret yok)
 
 
 @dataclass
@@ -51,6 +53,7 @@ class CheckResult:
     findings: list[Finding] = field(default_factory=list)
     screenshot: str = ""  # rapor klasörüne göre göreli yol
     forced_outcome: str | None = None  # skipped / error gibi bulgudan türemeyen sonuçlar için
+    marked: str = ""  # sorunlu öğelerin numaralı çerçeveyle işaretlendiği ekran görüntüsü
 
     @property
     def outcome(self) -> str:

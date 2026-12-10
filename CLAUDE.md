@@ -60,6 +60,9 @@ autotest/
     catalog.py   genel kontroller (yükleme, konsol, bağlantılar, erişilebilirlik, mobil, güvenlik)
     seo.py       6 SEO kontrolü (meta, içerik, görseller, sosyal/JSON-LD, robots/sitemap, hız)
     axe.py       axe-core (autotest/vendor/axe, MPL-2.0) ile WCAG; Türkçe kural metinleri TR sözlüğünde
+    mark.py      sorunlu öğeleri numaralı çerçeveyle işaretler: kontrol Finding.targets'a CSS seçici
+                 yazar (kendi betiklerinde TAG_JS'in tag(el) yardımcısıyla), runner mark_problems'ı çağırır
+                 (ayrı sayfa açan kontrol, ör. mobile, kendisi çağırır); sonuç extra.marked, Finding.marker
     crawl.py     site tarama: Discovery (bağlantı + sitemap, robots), merge_check, site_overview
     runner.py    sayfa(ları) yükler, kontrolleri çalıştırır; --max-pages ile tarar, --baseline ile karşılaştırır
     __main__.py  komut satırı

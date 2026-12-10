@@ -27,18 +27,23 @@ const LEVEL: Record<FindingLevel, { icon: string; label: string }> = {
 };
 
 /** Aynı türden bulguları (aynı başlık + açıklama) tek maddede toplar; ayrıntılar alt alta listelenir. */
-export function groupFindings(findings: Finding[]): (Finding & { count: number })[] {
-  const groups = new Map<string, Finding & { count: number; details: string[] }>();
+export type GroupedFinding = Finding & { count: number; markers: string[] };
+
+export function groupFindings(findings: Finding[]): GroupedFinding[] {
+  const groups = new Map<string, Finding & { count: number; details: string[]; markers: string[] }>();
   for (const f of findings) {
     const key = [f.level, f.title, f.why, f.fix].join("\u0000");
     // Çok sayfalı taramada her satırın başında bulgunun bulunduğu sayfa yazar.
     const line = f.page ? (f.detail ? `${f.page}: ${f.detail}` : f.page) : f.detail;
+    // İşaretli ekran görüntüsündeki numara (taramada sayfa adıyla birlikte)
+    const marker = f.marker ? (f.page ? `${f.page} · ${f.marker}` : String(f.marker)) : "";
     const g = groups.get(key);
     if (g) {
       g.count++;
       if (line) g.details.push(line);
+      if (marker) g.markers.push(marker);
     } else {
-      groups.set(key, { ...f, count: 1, details: line ? [line] : [] });
+      groups.set(key, { ...f, count: 1, details: line ? [line] : [], markers: marker ? [marker] : [] });
     }
   }
   const LIMIT = 15;
@@ -66,7 +71,7 @@ function ScoreRing({ score, size = 120 }: { score: number; size?: number }) {
   );
 }
 
-function FindingItem({ f }: { f: Finding & { count?: number } }) {
+function FindingItem({ f }: { f: Finding & { count?: number; markers?: string[] } }) {
   const explain = f.why || f.fix;
   return (
     <li className={`finding f-${f.level}`}>
@@ -76,6 +81,12 @@ function FindingItem({ f }: { f: Finding & { count?: number } }) {
           {f.title}{f.count && f.count > 1 ? <span className="count"> ({f.count} tane)</span> : null}
         </div>
         {f.detail && <div className="finding-detail">{f.detail}</div>}
+        {f.markers && f.markers.length > 0 && (
+          <div className="markers">
+            <span className="muted small">İşaretli görüntüde:</span>
+            {f.markers.slice(0, 12).map((m) => <span key={m} className={`marker m-${f.level}`}>{m}</span>)}
+          </div>
+        )}
         {explain && (
           <div className="finding-explain">
             {f.why && <p><b>Neden önemli?</b> {f.why}</p>}
@@ -121,12 +132,21 @@ function CheckCard({ runId, r, onImage }: { runId: string; r: TestResult; onImag
       )}
       {!findings.length && r.error && <pre className="detail-pre">{r.error}</pre>}
 
-      {r.screenshot && (
-        <button className="thumb-btn shot" onClick={() => onImage(fileUrl(runId, r.screenshot))}>
-          <img className="thumb" loading="lazy" src={fileUrl(runId, r.screenshot)} alt={`${r.name} ekran görüntüsü`} />
-          <span className="muted small">Ekran görüntüsünü büyüt</span>
-        </button>
-      )}
+      <div className="shot-row">
+        {(r.extra?.marked ?? []).slice(0, 6).map((m) => (
+          <button key={m.path} className="thumb-btn shot" onClick={() => onImage(fileUrl(runId, m.path))}>
+            <img className="thumb marked" loading="lazy" src={fileUrl(runId, m.path)}
+              alt={`${r.name}: sorunlu yerler işaretli${m.page ? ` (${m.page})` : ""}`} />
+            <span className="muted small">Sorunlu yerler işaretli{m.page ? ` · ${m.page}` : ""}</span>
+          </button>
+        ))}
+        {r.screenshot && (
+          <button className="thumb-btn shot" onClick={() => onImage(fileUrl(runId, r.screenshot))}>
+            <img className="thumb" loading="lazy" src={fileUrl(runId, r.screenshot)} alt={`${r.name} ekran görüntüsü`} />
+            <span className="muted small">Ekran görüntüsünü büyüt</span>
+          </button>
+        )}
+      </div>
     </article>
   );
 }

@@ -18,6 +18,7 @@ from playwright.sync_api import sync_playwright
 from autotest.checks.base import (
     ERR, ERROR, LEVEL_ORDER, REGISTRY, CheckContext, CheckDef, CheckResult, Finding, skipped,
 )
+from autotest.checks.mark import mark_problems
 from autotest.fsutil import atomic_write_text
 from autotest.report import write_reports
 
@@ -44,6 +45,7 @@ def _record(cdef: CheckDef, result: CheckResult, duration: float, url: str) -> d
             "check_id": cdef.id,
             "score": result.score,
             "description": cdef.description,
+            "marked": [{"page": "", "path": result.marked}] if result.marked else [],
             # sorunlar önce: hata, uyarı, bilgi, iyi
             "findings": [asdict(f) for f in sorted(result.findings, key=lambda f: -LEVEL_ORDER.index(f.level))],
         },
@@ -54,7 +56,10 @@ def _run_one(cdef: CheckDef, ctx: CheckContext) -> CheckResult:
     if cdef.needs_page and ctx.page is None:
         return skipped("Sayfa açılamadığı için atlandı.")
     try:
-        return cdef.func(ctx)
+        result = cdef.func(ctx)
+        if not result.marked and ctx.page is not None:
+            mark_problems(ctx, ctx.page, result, cdef.id)
+        return result
     except Exception as exc:
         message = str(exc).splitlines()[0] if str(exc) else repr(exc)
         return CheckResult("Kontrol çalışırken beklenmeyen bir hata oluştu.", [Finding(

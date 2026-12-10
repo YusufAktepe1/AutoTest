@@ -25,7 +25,26 @@ jobs:
           python -m playwright install --with-deps ${{ matrix.browser }} chromium  # chromium: PDF rapor için
 
       - name: Testleri çalıştır
-        run: python -m autotest --browser-name ${{ matrix.browser }}
+        run: python -m autotest --browser-name ${{ matrix.browser }} -rfE 2>&1 | tee pytest.log; test ${PIPESTATUS[0]} -eq 0
+
+      # Başarısız testler, giriş yapmadan da görülebilen GitHub notları (annotation) olarak yazılır.
+      - name: Başarısız testleri not olarak göster
+        if: failure()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          for f in pathlib.Path("reports").rglob("results.json"):
+              for r in json.loads(f.read_text(encoding="utf-8")).get("results", []):
+                  if r.get("outcome") in ("failed", "error"):
+                      msg = (r.get("error") or "").replace("%", "%25").replace("\r", "").replace("\n", "%0A")[:3000]
+                      print(f"::error title={r['nodeid']}::{msg}")
+          # results.json'a hiç ulaşamayan hatalar (ör. içe aktarma hatası) için pytest özet satırları
+          log = pathlib.Path("pytest.log")
+          if log.exists():
+              lines = [l for l in log.read_text(errors="replace").splitlines() if l.startswith(("FAILED", "ERROR", "E  "))]
+              if lines:
+                  print("::error title=pytest özeti::" + "%0A".join(lines[:60]).replace("%", "%25")[:6000])
+          PY
 
       - name: Raporu yükle
         if: always()

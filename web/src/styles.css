@@ -283,3 +283,10 @@ button.danger:hover:not(:disabled) { background: #fef2f2; }
 .schedule-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .schedule-list li { display: flex; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .schedule-list li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.markers { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+.marker { display: inline-block; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; color: #fff;
+  font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+.marker.m-error { background: #dc2626; }
+.marker.m-warning { background: #d97706; }
+.shot-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+img.thumb.marked { outline: 2px solid #dc2626; outline-offset: 1px; }

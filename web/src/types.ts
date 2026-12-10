@@ -81,6 +81,12 @@ export interface Finding {
   why: string;
   fix: string;
   page?: string;
+  marker?: number;
+}
+
+export interface MarkedShot {
+  page: string;
+  path: string;
 }
 
 export interface CheckExtra {
@@ -90,6 +96,7 @@ export interface CheckExtra {
   description?: string;
   findings?: Finding[];
   pages_checked?: number;
+  marked?: MarkedShot[];
   pages?: PageSummary[];
 }
 

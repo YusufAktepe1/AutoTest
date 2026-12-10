@@ -22,6 +22,7 @@ def run_cli(url: str, out_dir, browser: str, *extra: str) -> dict[str, dict]:
     results = {r["extra"]["check_id"]: r for r in data["results"]}
     results["_exit"] = proc.returncode  # type: ignore[assignment]
     results["_log"] = proc.stdout + proc.stderr  # type: ignore[assignment]
+    results["_dir"] = out_dir  # type: ignore[assignment]
     return results
 
 
@@ -263,3 +264,17 @@ def test_tarama_adresleri():
     assert not crawlable("https://site.com/katalog.pdf", host)
     assert not crawlable("https://site.com/logout", host)
     assert not crawlable("mailto:a@site.com", host)
+
+
+@pytest.mark.parametrize("check_id", ["accessibility", "accessibility_axe", "mobile"])
+def test_sorunlu_ogeler_ekran_goruntusunde_isaretlenir(bad, check_id):
+    extra = bad[check_id]["extra"]
+    assert extra["marked"], "işaretli ekran görüntüsü yok"
+    assert (bad["_dir"] / extra["marked"][0]["path"]).read_bytes().startswith(b"\x89PNG")
+    markers = [f["marker"] for f in extra["findings"] if f["marker"]]
+    assert markers and sorted(markers) == list(range(1, len(markers) + 1))  # 1'den başlayıp ardışık
+    assert all(f["level"] in ("error", "warning") for f in extra["findings"] if f["marker"])
+
+
+def test_sorunsuz_sayfada_isaret_yok(good):
+    assert all(not r["extra"]["marked"] for k, r in good.items() if not k.startswith("_"))

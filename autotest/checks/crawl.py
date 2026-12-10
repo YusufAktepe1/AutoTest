@@ -170,6 +170,7 @@ def merge_check(cdef: CheckDef, per_page: list[tuple[str, CheckResult]], url: st
         "extra": {
             "summary": summary, "check_id": cdef.id, "score": score, "description": cdef.description,
             "pages_checked": n, "findings": [asdict(f) for f in ordered],
+            "marked": [{"page": path_of(u), "path": r.marked} for u, r in per_page if r.marked],
         },
     }
 
